@@ -57,6 +57,7 @@ Windows: the same launcher works with Python + a libusb (WinUSB) driver for the 
 | `src/` | Sources for Recipe Lab, Film Sims 3D, Pro 422 Bitrate, Menu Touch Full, guard |
 | `pmca/` | sony-pmca-re USB transport (MIT) |
 | `share/` | The shareable community pack (README + licences) |
+| `HANDOFFS.md` | **Start here:** current state, open issues, roadmap, rules |
 | `HANDOFF.md`, `HANDOFF_MENU_TOUCH.md` | Full build/test history of every mod |
 
 Credits: Mod Loader v2 and Arri Curves / Menu Touch by ivica00 (bionz-x-research, MIT); sony-pmca-re by ma1co (MIT); Recipe Lab port of voxivoid/recipe-lab-sony-pmca; Film Sims 3D looks from the ZVE10 plugin. Licences in `share/…/LICENSES/`.
