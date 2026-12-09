@@ -10,7 +10,7 @@ Current pack: `MLV2.TAR` `ba116dfa…` + `libJit.so` `898ea523…` (the launcher
 |---|---|---|
 | **Recipe Lab** | 77 colour recipes via Creative Style / WB / DRO. ON → left/right = recipe, up/down = brand group, ENTER locks | Camera-verified |
 | **Film Sims 3D** | 56 hardware 3D-LUT looks, baked into video and JPEG | Camera-verified |
-| **Pro 422 Bitrate** | All 6 NTSC modes → H.264 High 4:2:2 10-bit (4K 24/30p 150M, HD 24/30/60p 194M, HD 120p 200M) | Camera-verified |
+| **Pro 422 Bitrate** | All 6 NTSC modes → H.264 High 4:2:2 10-bit (4K 24/30p 150M, HD 24/30/60p 194M, HD 120p 200M). Full spec: [`docs/PRO_422_BITRATE.md`](docs/PRO_422_BITRATE.md) | Camera-verified |
 | **Arri Curves** | S-Log3 ARRI-style curve (bionz-x-research) | Included as-is |
 | **Menu Touch Full** | Touch in MENU | Works in Sony tabs, not inside MODS |
 | **Mods Tab Look** | Draws the MODS tab icon (always on) | Works |
