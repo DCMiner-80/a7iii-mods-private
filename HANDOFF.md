@@ -754,6 +754,12 @@ Next step 2 of §4.27 is done. MTF now writes a RAM-only log, so one camera run 
 - **Camera PASS (2026-12-09 10:11–10:14, `camera_logs/20261209_101147/`, `_101308/`, `_101443/`, pack `ba116dfa`):** user confirms both banners show in photo (`osd 0e47a000`, `osd_pa 22a80001` = im.elf's `/dev/stream` view) and movie. Under a locked FS3D look RL logged `pe_skip 32`, `pe_skip 34` (GR Retro / GR Hi-Contrast B&W skipped; Acros +R not stepped through). With FS3D off RL locked GR Retro (`lock 32`); FS3D ON then `pe_block 10`, 4 look keys with no look applied, no crash; after RL OFF the next FS3D ON applied looks. Pro 422 ON/OFF x7 with an FS3D look locked (photo + movie), RL off: no crash. Watchdog: `watch_on` every ON, no `kit_trip`, `unhooked 0` after each of 6 OFFs, clean re-hooks. Still untested: Pro 422 toggling with BOTH mods on; a Picture Effect picked in the camera menu under a look (not guarded).
 - **Both mods + Pro 422 (`camera_logs/20261209_101719/`, same session):** movie mode, FS3D look `0x06` locked + RL ON and locked on Classic Chrome (`0x0b`), then Pro 422 OFF -> ON (`p422_pre_off 3fffffff`/`p422_off 1e`, `p422_pre_on 0`/`p422_on 1e`): no crash. Only one OFF/ON cycle with both on. Still unguarded: a camera-menu Picture Effect under a look.
 
+### 4.37 Private repo + Pro 422 spec (2026-12-09)
+- This folder is now a git repo, pushed to the **private** GitHub repo `abetllacer/a7iii-mods-private` (`main`). Install steps for another computer: `README.md`. Backups, camera logs, clips, `.venv`, `*.pre_*` and build dirs stay local (`.gitignore`).
+- Pack unchanged: `MLV2.TAR` `ba116dfa…` + `libJit.so` `898ea523…`; manifest and all 6 TAR members verified against `components/`.
+- Full Pro 422 Bitrate spec (stock vs Pro 422 bitrate per mode, levels, patch table, safety, measured rates, open items): `docs/PRO_422_BITRATE.md`.
+- From now on: after each mod change, rebuild, record hashes + camera result here, commit and push.
+
 ## 5. Physical Sony A7 III (`FW 4.04`) RAM-Only USB Test
 
 > **Do NOT run `--run` without explicit user go-ahead and camera connected.**
