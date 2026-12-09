@@ -8,15 +8,16 @@ Source: [`src/pro_422_bitrate/pro_422_bitrate.c`](../src/pro_422_bitrate/pro_422
 
 Pick the stock mode in MENU → File Format **XAVC S 4K** / **XAVC S HD** → Record Setting. Resolution, frame rate, GOP, container (MP4) and audio stay stock; only the encoder row changes.
 
-| Stock mode (menu) | Resolution | Frame rate | Stock | With Pro 422 ON | H.264 level | Bitrate cap | Measured on camera (2026-12-08) |
-|---|---|---|---|---|---|---|---|
-| XAVC S 4K 24p 100M | 3840×2160 | 23.98p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 150.9 Mb/s |
-| XAVC S 4K 30p 100M | 3840×2160 | 29.97p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 151.6 Mb/s |
-| XAVC S HD 24p 50M | 1920×1080 | 23.98p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 112.7 Mb/s |
-| XAVC S HD 30p 50M | 1920×1080 | 29.97p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 100.4 Mb/s |
-| XAVC S HD 60p 50M | 1920×1080 | 59.94p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 4.2 | **194 Mb/s** | 161.7 / 155 Mb/s |
-| XAVC S HD 120p 100M | 1920×1080 | 119.88p | High 4:2:0 8-bit | **High 4:2:2 10-bit** | 5.1 | **200 Mb/s** | 198.8 Mb/s |
+| Stock mode (menu) | Resolution | Frame rate | Stock format | **Stock bitrate** | With Pro 422 ON | H.264 level | **Pro 422 cap** | Measured with Pro 422 (2026-12-08) |
+|---|---|---|---|---|---|---|---|---|
+| XAVC S 4K 24p 100M | 3840×2160 | 23.98p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 150.9 Mb/s |
+| XAVC S 4K 30p 100M | 3840×2160 | 29.97p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 151.6 Mb/s |
+| XAVC S HD 24p 50M | 1920×1080 | 23.98p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 112.7 Mb/s |
+| XAVC S HD 30p 50M | 1920×1080 | 29.97p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 100.4 Mb/s |
+| XAVC S HD 60p 50M | 1920×1080 | 59.94p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.2 | **194 Mb/s** | 161.7 / 155 Mb/s |
+| XAVC S HD 120p 100M | 1920×1080 | 119.88p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **200 Mb/s** | 198.8 Mb/s |
 
+- Stock bitrate = the number in Sony's menu name. In the firmware table the 100M rows are capped at 97 Mb/s, the 50M rows at 50 Mb/s (units of 64 b/s). The stock control clip (4K 30p, mod OFF) measured 103.6 Mb/s in ffprobe.
 - All clips checked with ffprobe: profile `High 4:2:2`, `yuv422p10le`. A clip with the mod OFF was stock `High`, `yuv420p`, 103.6 Mb/s.
 - The 4K and 120p modes record at their cap. HD 24p/30p/60p are variable bitrate: 100–162 Mb/s depending on the scene, under the 194 Mb/s cap.
 - Not covered: PAL (25p/50p/100p) modes, the other bitrate options (e.g. 4K 60M, HD 25M/16M, HD 120p 60M), AVCHD. Those record stock.
