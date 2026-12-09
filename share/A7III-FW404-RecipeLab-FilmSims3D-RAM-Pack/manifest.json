@@ -1,0 +1,40 @@
+{
+  "target": "ILCE-7M3",
+  "firmware": "4.04",
+  "version": "v3-usb-ram-custom",
+  "files": {
+    "MLV2.TAR": {
+      "bytes": 266240,
+      "sha256": "a8de140df982bf74e66d3648856c3a2183158f6bddeaa40fcce59da9d02ea355"
+    },
+    "libJit.so": {
+      "bytes": 17116,
+      "sha256": "9883c6179d8a9e38665745522ec82083e241c0d76a24bde942d6aafcfc019975"
+    },
+    "ModsTabLook.mod": {
+      "display_name": "Mods Tab Look",
+      "bytes": 1996,
+      "sha256": "d3c6cf786da79235f7ff113e7a4f98d049547d695ecfd6fdbd119a7605c90da7"
+    },
+    "MenuTouchFull.mod": {
+      "display_name": "Menu Touch Full",
+      "bytes": 5104,
+      "sha256": "34489baf829e19133c0cab4b6080c284b85946d0039f6d22be59eaaf6d05a455"
+    },
+    "ArriCurves.mod": {
+      "display_name": "Arri Curves",
+      "bytes": 1140,
+      "sha256": "24e9c3d38b42989a313b55ef023e4a7a45727e8574c36246d3604439c3b76440"
+    },
+    "FilmSims3D.mod": {
+      "display_name": "Film Sims 3D",
+      "bytes": 157064,
+      "sha256": "f68821bc7c74dec5ac126d99ddbc25d34f1b36b5beba283b82c72a5b58d835ba"
+    },
+    "RecipeLab.mod": {
+      "display_name": "Recipe Lab",
+      "bytes": 8544,
+      "sha256": "7728755cdfccc2ffe508b1be84029dc1f2862f1d0b14d721119c8ba11062efd9"
+    }
+  }
+}
