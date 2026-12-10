@@ -10,8 +10,8 @@ Pick the stock mode in MENU → File Format **XAVC S 4K** / **XAVC S HD** → Re
 
 | Stock mode (menu) | Resolution | Frame rate | Stock format | **Stock bitrate** | With Pro 422 ON | H.264 level | **Pro 422 cap** | Measured with Pro 422 (2026-12-08) |
 |---|---|---|---|---|---|---|---|---|
-| XAVC S 4K 24p 100M | 3840×2160 | 23.98p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 150.9 Mb/s |
-| XAVC S 4K 30p 100M | 3840×2160 | 29.97p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **150 Mb/s** | 151.6 Mb/s |
+| XAVC S 4K 24p 100M | 3840×2160 | 23.98p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **200 Mb/s** | 201.1–202.4 Mb/s |
+| XAVC S 4K 30p 100M | 3840×2160 | 29.97p | High 4:2:0 8-bit | 100 Mb/s (table cap 97) | **High 4:2:2 10-bit** | 5.1 | **200 Mb/s** | 202.4–203.2 Mb/s |
 | XAVC S HD 24p 50M | 1920×1080 | 23.98p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 112.7 Mb/s |
 | XAVC S HD 30p 50M | 1920×1080 | 29.97p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.1 | **194 Mb/s** | 100.4 Mb/s |
 | XAVC S HD 60p 50M | 1920×1080 | 59.94p | High 4:2:0 8-bit | 50 Mb/s | **High 4:2:2 10-bit** | 4.2 | **194 Mb/s** | 161.7 / 155 Mb/s |
@@ -19,7 +19,7 @@ Pick the stock mode in MENU → File Format **XAVC S 4K** / **XAVC S HD** → Re
 
 - Stock bitrate = the number in Sony's menu name. In the firmware table the 100M rows are capped at 97 Mb/s, the 50M rows at 50 Mb/s (units of 64 b/s). The stock control clip (4K 30p, mod OFF) measured 103.6 Mb/s in ffprobe.
 - All clips checked with ffprobe: profile `High 4:2:2`, `yuv422p10le`. A clip with the mod OFF was stock `High`, `yuv420p`, 103.6 Mb/s.
-- The 4K and 120p modes record at their cap. HD 24p/30p/60p are variable bitrate: 100–162 Mb/s depending on the scene, under the 194 Mb/s cap.
+- The 4K and 120p modes record at their cap. 4K 200 Mb/s camera-verified 2026-12-10 (C0037–C0040, 0 drops). The old 150 Mb/s build: `gen_v7h_table.py --4k-rate 150`. HD 24p/30p/60p are variable bitrate: 100–162 Mb/s depending on the scene, under the 194 Mb/s cap.
 - Not covered: PAL (25p/50p/100p) modes, the other bitrate options (e.g. 4K 60M, HD 25M/16M, HD 120p 60M), AVCHD. Those record stock.
 
 ## What the 10-bit means
@@ -34,7 +34,7 @@ Pick the stock mode in MENU → File Format **XAVC S 4K** / **XAVC S HD** → Re
 | Block | Stock → target | Meaning |
 |---|---|---|
 | Profile row (6 B) | `64 LL 01 00 05 07` → `7a LL 02 01 04 06` | profile_idc 100 (High) → 122 (High 4:2:2); level LL kept; chroma_format 1 (4:2:0) → 2 (4:2:2); bit-depth flag 0 → 1 and two encoder format codes (meanings inferred from the stock 10-bit rows) |
-| Bitrate (4 B, LE) | 4K/120p `0x172068`, HD `0x0bebc1` → 4K `0x23c346`, HD `0x2e40d1`, 120p `0x2faf08` | Bitrate cap (units of 64 b/s: 97 / 50 → 150 / 194 / 200 Mb/s) |
+| Bitrate (4 B, LE) | 4K/120p `0x172068`, HD `0x0bebc1` → 4K `0x2faf08` (was `0x23c346` = 150 Mb/s until 2026-12-10), HD `0x2e40d1`, 120p `0x2faf08` | Bitrate cap (units of 64 b/s: 97 / 50 → 200 / 194 / 200 Mb/s) |
 | CPB codes (1 B + 1 B) | `07`/`06` and `05`/`04` → `08` and `06` | Coded-picture-buffer size codes for the higher rate |
 | Mode descriptor (6 B) | `00 01 01 03 05 07` → `01 02 01 03 04 06` | Second table: same profile / chroma / format switch (120p row: `…02 01 07` → `…02 00 06`) |
 

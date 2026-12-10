@@ -5,18 +5,19 @@
 ## 1. Current state
 
 - **Target:** Sony A7 III (ILCE-7M3), firmware **4.04**, NTSC. RAM-only Mod Loader v2 (`MLV2`), MODS tab = MENU tab 7.
-- **Live pack:** `MLV2.TAR` `2ba6d43c…` + `libJit.so` `9959a750…` (**camera PASS 2026-12-10**, `HANDOFF.md` §4.38, `camera_logs/20261210_165109/`).
-- **Previous camera-verified pack backup:** `backup_pre_v7h_20261210/` (`MLV2.TAR` `ba116dfa…` + `libJit.so` `898ea523…`, camera PASS 2026-12-09, `HANDOFF.md` §4.36).
+- **Live pack (camera-verified 2026-12-10):** `MLV2.TAR` `5cdcaeb3…` + `libJit.so` `2607d2c2…`, 7 mods: v7h + **4K 24p/30p 200 Mb/s** + No NTSC/PAL Nag. Backups: `backup_pre_4k200default_20261210/` (150 M + nag), `backup_pre_notvnag_20261210/` (v7h 6 mods). `HANDOFF.md` §4.44. NR mods tried and removed (§4.41–§4.43).
+- **Previous camera-verified pack backup:** `backup_pre_nr_holygrail_20261210/` (`MLV2.TAR` `72cfa737…`, camera PASS 2026-12-10, `HANDOFF.md` §4.39).
 - **Repo:** private `abetllacer/a7iii-mods-private`, branch `main`. This folder is the working copy.
 
 | Mod | State | Notes |
 |---|---|---|
 | Recipe Lab | ✅ camera-verified | 77 recipes; photo + movie banner; Picture Effect guard |
 | Film Sims 3D | ✅ camera-verified | 56 hardware 3D-LUT looks, baked into video/JPEG |
-| Pro 422 Bitrate | ✅ camera-verified | 6 NTSC modes → High 4:2:2 10-bit (150/194/200 Mb/s) **+ `v7h` zero-seam `2×2` oversampled APS-C 1080p 59.94p** (198 blocks / 728 B, `p422_on 000000c6`). Requires 1× OFF 5 s → ON power-switch cycle after toggling ON for `v7h` I-cache reload. Spec: [`docs/PRO_422_BITRATE.md`](docs/PRO_422_BITRATE.md) |
+| Pro 422 Bitrate | ✅ camera-verified | 6 NTSC modes → High 4:2:2 10-bit (4K 200, HD 194, 120p 200 Mb/s) **+ `v7h` zero-seam `2×2` oversampled APS-C 1080p 59.94p** (198 blocks / 728 B, `p422_on 000000c6`). Requires 1× OFF 5 s → ON power-switch cycle after toggling ON for `v7h` I-cache reload. Spec: [`docs/PRO_422_BITRATE.md`](docs/PRO_422_BITRATE.md) |
 | Arri Curves | included as-is | from bionz-x-research, not re-tested |
 | Menu Touch Full | 🔶 partial | works in Sony tabs, **not inside the MODS tab** |
 | Mods Tab Look | ✅ | always on |
+| No NTSC/PAL Nag | ✅ camera-verified 2026-12-10 (caution gone after OFF→ON) | 4 B bx-lr patch in viewUnified2.so (im.elf RAM); cold-boot caution still shows |
 
 ## 2. Open issues (fix these before new features)
 

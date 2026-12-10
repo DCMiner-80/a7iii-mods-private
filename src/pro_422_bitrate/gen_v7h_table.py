@@ -62,6 +62,25 @@ for m in re.finditer(r'\{"(\w+)",\s*0x([0-9a-fA-F]+)u,\s*(\d+),\s*(\w+),\s*(\w+)
     assert len(arr[s_nm]) // 2 == n and len(arr[t_nm]) // 2 == n
     v7h_blocks.append((name, va, arr[s_nm], arr[t_nm]))
 
+# 4K 24p/30p rate (default 200M, camera-verified 2026-12-10: 201-203 Mb/s, 0 drops; 150 = previous default).
+# HRD math (create_imola_enc_start_param 0x639f16b2): br = bps/64 (-1); NalBitRate = (0x2fae+1)*2^(6+c1);
+# NalCpbSize = (0x31974+1)*2^(4+c2).  c1=08 -> 200.00M cap, c1=09 -> 400.00M cap; c2=06 -> 208 Mbit, c2=07 -> 416 Mbit.
+import argparse
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--4k-rate", dest="rate4k", type=int, choices=(150, 200, 240), default=200)
+_args = _ap.parse_args()
+RATE4K = {
+    150: ("46c32300", "08", "06"),   # camera-verified 150.9 / 151.6 Mb/s
+    200: ("08af2f00", "08", "06"),   # exact bytes camera-verified on HD 120p (199.8 Mb/s, same 249 Mpx/s Imola load)
+    240: ("6f383900", "09", "07"),   # experimental: HRD cap 400M / CPB 416 Mbit
+}[_args.rate4k]
+if _args.rate4k != 150:
+    _ov = {"br": RATE4K[0], "c1": RATE4K[1], "c2": RATE4K[2]}
+    PRO422_BLOCKS = [
+        (n, va, s, _ov[n.split("_")[1]] if n.startswith(("4k24_", "4k30_")) and n.split("_")[1] in _ov else t)
+        for (n, va, s, t) in PRO422_BLOCKS
+    ]
+
 all_blocks = PRO422_BLOCKS + v7h_blocks
 assert len(all_blocks) == 30 + 168 == 198, len(all_blocks)
 
@@ -126,4 +145,4 @@ static const uint8_t TARGET_BYTES[TOTAL_BYTES] = {{
 }};
 """
 OUT.write_text(out)
-print(f"Wrote {OUT.name}: {len(all_blocks)} blocks, {len(stock_buf)} bytes, max_len={max_len}")
+print(f"Wrote {OUT.name}: {len(all_blocks)} blocks, {len(stock_buf)} bytes, max_len={max_len}, 4K rate={_args.rate4k}M")

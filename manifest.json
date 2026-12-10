@@ -5,11 +5,11 @@
   "files": {
     "MLV2.TAR": {
       "bytes": 276480,
-      "sha256": "2ba6d43cf9ad6f72e5df7b4762a5cca38c9e436f69c646af3149c97e2833bc87"
+      "sha256": "5cdcaeb3f4063fc809e927d7fec04810167d21a5c0c808e8d8f6c8b836903d65"
     },
     "libJit.so": {
       "bytes": 17116,
-      "sha256": "9959a75024f07adb590730deff278f9b68b90493cbd010b945657a884a2aec0b"
+      "sha256": "2607d2c2a46247148c7ebe95b80a0e31c5a46cc3e846843883aeeed4a9056765"
     },
     "ModsTabLook.mod": {
       "display_name": "Mods Tab Look",
@@ -31,10 +31,15 @@
       "bytes": 158596,
       "sha256": "3546ad9aeae0d5f9f10f9ae139701bf6cf6926fc920917b7cf85cf301abf6c4e"
     },
+    "NoTvNag.mod": {
+      "display_name": "No NTSC/PAL Nag",
+      "bytes": 1584,
+      "sha256": "e29acc2a11449397e5a2e01549c25df22a9a271b2749336f3482e94cf065af1f"
+    },
     "Pro422Bitrate.mod": {
       "display_name": "Pro 422 Bitrate",
       "bytes": 4464,
-      "sha256": "b9e71986aed3116e27e6ab4ec18c91c3a52408d8260aac050fc4d2885cd1b784"
+      "sha256": "20ea0cb4af19f751e2115ded49d467fef4c8a67c1a495c44b136e14bfbeb36a3"
     },
     "RecipeLab.mod": {
       "display_name": "Recipe Lab",
