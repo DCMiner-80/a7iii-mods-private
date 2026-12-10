@@ -4,12 +4,12 @@
   "version": "v3-usb-ram-custom",
   "files": {
     "MLV2.TAR": {
-      "bytes": 276480,
-      "sha256": "5cdcaeb3f4063fc809e927d7fec04810167d21a5c0c808e8d8f6c8b836903d65"
+      "bytes": 286720,
+      "sha256": "a97287ae049e3932a0cefc4cac63e6346f9d2929bbdf46df9a7560a4c6de35ef"
     },
     "libJit.so": {
       "bytes": 17116,
-      "sha256": "2607d2c2a46247148c7ebe95b80a0e31c5a46cc3e846843883aeeed4a9056765"
+      "sha256": "bacf07abad1649d0eb0e23aa381ead50ce7f65d6f47fb3fb73a12aee09e9c33a"
     },
     "ModsTabLook.mod": {
       "display_name": "Mods Tab Look",
@@ -38,13 +38,18 @@
     },
     "Pro422Bitrate.mod": {
       "display_name": "Pro 422 Bitrate",
-      "bytes": 4464,
-      "sha256": "20ea0cb4af19f751e2115ded49d467fef4c8a67c1a495c44b136e14bfbeb36a3"
+      "bytes": 4580,
+      "sha256": "130048b37077c7ccc4884cf5c9b0bcbfca31620e44b0618905d82a7f25d1edf3"
     },
     "RecipeLab.mod": {
       "display_name": "Recipe Lab",
       "bytes": 9248,
       "sha256": "9a7f611c7c53163edcadd5a28553374092e8bcb794a63249f503029eae43fe9c"
+    },
+    "Sixk2430.mod": {
+      "display_name": "6K 24p/30p",
+      "bytes": 2200,
+      "sha256": "462a18e66b3aaadb75e03833a55775571b13cef08bc7dee64a75bb3d5624cb33"
     }
   }
 }

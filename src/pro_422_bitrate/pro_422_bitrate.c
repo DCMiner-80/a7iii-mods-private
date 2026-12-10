@@ -174,6 +174,23 @@ int p422_life(void *bss, int on)
         return -4;
     }
 
+    /* 2b. Lockout: the "6K 24p/30p" mod shares the HD encoder rows and is incompatible with v7h.
+     *     Its signature block (0x63957624, never written by this mod) must be stock, else refuse ON and OFF. */
+    {
+        static const uint8_t SIXK_SIG_STOCK[4] = { 0x01, 0x4b, 0x7b, 0x44 };
+        uint8_t sig[4];
+        if (pread_all(fd, 0x63957624u - PHYS_DELTA, sig, 4) < 0) {
+            log_line("sixk_sig_err", 0);
+            sys_close(fd);
+            return -5;
+        }
+        if (!mem_eq(sig, SIXK_SIG_STOCK, 4)) {
+            log_line("p422_6k_on", ((uint32_t)sig[0] << 24) | ((uint32_t)sig[1] << 16) | ((uint32_t)sig[2] << 8) | sig[3]);
+            sys_close(fd);
+            return -8;
+        }
+    }
+
     /* 3. Inspect all 198 blocks (30 Pro 422 + 168 v7h APS-C 1080p 60p oversampled) before writing anything */
     uint8_t prev[TOTAL_BYTES];
     uint8_t need[N_BLOCKS];

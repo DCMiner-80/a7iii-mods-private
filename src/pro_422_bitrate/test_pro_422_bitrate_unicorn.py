@@ -242,7 +242,16 @@ def main():
     assert ret == 0 and "p422_pre_on 0000000a" in log and "p422_on 000000bc" in log and len(writes) == 188, log
     print("[PASS] 11. Pre-state count reports a partially patched table (0000000a), then ON writes the other 188")
 
-    print("\nALL 11 UNICORN CHECKS PASSED!")
+    # 12. 6K 24p/30p lockout: signature 0x63957624 patched -> refuse ON and OFF, 0 writes
+    for on_arg, entry in ((1, on_off), (0, off_off)):
+        img = bytearray(orig)
+        o = (0x63957624 - PHYS_DELTA) - AVCAM_PHYS
+        img[o:o + 4] = bytes([0x01, 0x20, 0x70, 0x47])
+        before = bytes(img)
+        ret, log, writes = run_life(code, entry, on_arg, img)
+        assert ret == -8 and not writes and bytes(img) == before and "p422_6k_on 01207047" in log, (ret, log)
+    print("[PASS] 12. 6K 24p/30p signature present -> ON and OFF refused (ret -8, 0 writes)")
+    print("\nALL 12 UNICORN CHECKS PASSED!")
 
 
 if __name__ == "__main__":
