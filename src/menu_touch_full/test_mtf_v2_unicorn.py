@@ -50,7 +50,7 @@ def check(cond, msg):
 
 
 magic, ver, flags, name, code_size, fnv, bss, on_off, off_off, hook_count = struct.unpack_from("<III32s6I", mod)
-check(magic == SMOD and ver == 2 and name.rstrip(b"\0") == b"Menu Touch Full", "SMOD v2 header, name 'Menu Touch Full'")
+check(magic == SMOD and ver == 2 and name.rstrip(b"\0") == b"Full Touch Menu", "SMOD v2 header, name 'Full Touch Menu'")
 DIAG = "mtd_log" in syms
 check(bss == STATE_BYTES + (32 if DIAG else 0) and syms["__smod_bss"] == code_size,
       f"bss {bss} B (state 632 + diag {32 if DIAG else 0}) starts at code end ({code_size:#x})")

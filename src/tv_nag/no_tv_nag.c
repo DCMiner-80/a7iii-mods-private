@@ -1,5 +1,5 @@
 /*
- * no_tv_nag.c -> NoTvNag.mod ("No NTSC/PAL Nag"). Sony A7 III (ILCE-7M3 FW 4.04) SMOD v2 toggle.
+ * no_tv_nag.c -> NoTvNag.mod ("Remove NTSC/PAL Banner"). Sony A7 III (ILCE-7M3 FW 4.04) SMOD v2 toggle.
  * RAM-only, inside im.elf only: 2 x 2 bytes of viewUnified2.so code in this process's memory.
  * Nothing on /setting, Backup.bin, flash or the RTOS side; a battery pull (or OFF) restores stock.
  *

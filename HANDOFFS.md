@@ -5,7 +5,7 @@
 ## 1. Current state
 
 - **Target:** Sony A7 III (ILCE-7M3), firmware **4.04**, NTSC. RAM-only Mod Loader v2 (`MLV2`), MODS tab = MENU tab 7.
-- **Live pack (camera-verified 2026-12-10):** `MLV2.TAR` `a97287ae…` + `libJit.so` `bacf07ab…`, 8 mods: v7h + **4K 24p/30p 200 Mb/s** + No NTSC/PAL Nag + **6K 24p/30p** (locked out against Pro 422), §4.45. Previous: `5cdcaeb3…` in `backup_pre_sixk_20261210/`. Backups: `backup_pre_4k200default_20261210/` (150 M + nag), `backup_pre_notvnag_20261210/` (v7h 6 mods). `HANDOFF.md` §4.44. NR mods tried and removed (§4.41–§4.43).
+- **Live pack (2026-12-10):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…` (= camera-verified `a97287ae` with two mods renamed: Menu Touch Full → **Full Touch Menu**, No NTSC/PAL Nag → **Remove NTSC/PAL Banner**; code unchanged; backup `backup_pre_reorder_20261210/`), 8 mods: v7h + **4K 24p/30p 200 Mb/s** + No NTSC/PAL Nag + **6K 24p/30p** (locked out against Pro 422), §4.45. Previous: `5cdcaeb3…` in `backup_pre_sixk_20261210/`. Backups: `backup_pre_4k200default_20261210/` (150 M + nag), `backup_pre_notvnag_20261210/` (v7h 6 mods). `HANDOFF.md` §4.44. NR mods tried and removed (§4.41–§4.43).
 - **Previous camera-verified pack backup:** `backup_pre_nr_holygrail_20261210/` (`MLV2.TAR` `72cfa737…`, camera PASS 2026-12-10, `HANDOFF.md` §4.39).
 - **Repo:** private `abetllacer/a7iii-mods-private`, branch `main`. This folder is the working copy.
 

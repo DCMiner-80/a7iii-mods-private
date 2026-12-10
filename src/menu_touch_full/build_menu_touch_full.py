@@ -110,7 +110,7 @@ def main():
     write_syms(elf_out, OUT_DIR / "mtf.sym")
 
     cmd = [RE_PYTHON, "-m", "tools.research.pack_mod_v2", "--elf", str(elf_out),
-           "--name", "Menu Touch Full", "--on", "mt_life", "--off", "mt_life", "--bss", "664"]
+           "--name", "Full Touch Menu", "--on", "mt_life", "--off", "mt_life", "--bss", "664"]
     for h in HOOKS:
         cmd += ["--hook", h]
     cmd += ["--reloc-layout", str(REF_LAYOUT), "--out", str(mod_out)]

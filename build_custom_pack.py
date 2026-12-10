@@ -31,9 +31,14 @@ CORE_ORDER = [
 
 # Preferred deterministic order for known mods; any additional *.mod files are appended alphabetically.
 PREFERRED_MOD_ORDER = [
-    "ModsTabLook.mod",
-    "MenuTouchFull.mod",
+    "Pro422Bitrate.mod",
+    "FilmSims3D.mod",
+    "RecipeLab.mod",
     "ArriCurves.mod",
+    "MenuTouchFull.mod",
+    "NoTvNag.mod",
+    "Sixk2430.mod",
+    "ModsTabLook.mod",
 ]
 
 

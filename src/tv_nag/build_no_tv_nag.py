@@ -20,7 +20,7 @@ MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
 BAD_RELOCS = {2, 24, 25, 26, 27, 21, 22, 38}
 
 MODS = [
-    ("no_tv_nag.c", "notv_life", "No NTSC/PAL Nag", "NoTvNag.mod"),
+    ("no_tv_nag.c", "notv_life", "Remove NTSC/PAL Banner", "NoTvNag.mod"),
 ]
 
 
