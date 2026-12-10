@@ -7,7 +7,7 @@
 #
 # The package builder pins the archive digest with "set -- <sha256>" right after
 # this header comment block.
-set -- ba116dfa9a49953b081142cbfc49c46b414769fa0dcc9089a8018e9fabf1399e
+set -- 2ba6d43cf9ad6f72e5df7b4762a5cca38c9e436f69c646af3149c97e2833bc87
 set -eu
 [ "$#" -eq 1 ] || exit 2
 digest=$1

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Comprehensive Unicorn ARMv7 verification of Pro422Bitrate.mod against real ILCE-7M3 4.04 av-cam.bin."""
 import pathlib
+import re
 import struct
 import sys
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_MODE_THUMB, UC_HOOK_INTR
@@ -12,6 +13,7 @@ from unicorn.arm_const import (
 HERE = pathlib.Path(__file__).resolve().parent
 MOD_PATH = HERE.parents[1] / "components" / "Pro422Bitrate.mod"
 AVCAM_PATH = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_inputs/av-cam.bin")
+DUMP_DIR = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/experiments/a7iii-sensor-timing-tested/windows/camera_private/CAMCORE_DUMP_20261209T025816Z_dump")
 
 PHYS_DELTA = 0x60000000
 AVCAM_PHYS = 0x035C6000
@@ -21,50 +23,31 @@ FORBIDDEN_PA = {
     0x635D6106 - PHYS_DELTA,
     0x63957D66 - PHYS_DELTA,
     0x63957FE2 - PHYS_DELTA,
+    0x63957624 - PHYS_DELTA,
+    0x63689922 - PHYS_DELTA,
 }
 
 MOD_BASE = 0x0C850000
 STACK_TOP = 0x50400000
 RET_SENTINEL = 0x50500000
 
-EXPECTED_BLOCKS = [
-    # 4K 24p 100M -> 150M 4:2:2
-    (0x63e34209, bytes.fromhex("643301000507"), bytes.fromhex("7a3302010406")),
-    (0x63e3421c, bytes.fromhex("68201700"),     bytes.fromhex("46c32300")),
-    (0x63e34220, bytes.fromhex("07"),           bytes.fromhex("08")),
-    (0x63e34228, bytes.fromhex("05"),           bytes.fromhex("06")),
-    (0x63e38a94, bytes.fromhex("000101030507"), bytes.fromhex("010201030406")),
-    # 4K 30p 100M -> 150M 4:2:2
-    (0x63e34079, bytes.fromhex("643301000507"), bytes.fromhex("7a3302010406")),
-    (0x63e3408c, bytes.fromhex("68201700"),     bytes.fromhex("46c32300")),
-    (0x63e34090, bytes.fromhex("07"),           bytes.fromhex("08")),
-    (0x63e34098, bytes.fromhex("05"),           bytes.fromhex("06")),
-    (0x63e389f4, bytes.fromhex("000101030507"), bytes.fromhex("010201030406")),
-    # HD 24p 50M -> 194M 4:2:2
-    (0x63e345f1, bytes.fromhex("642901000507"), bytes.fromhex("7a2902010406")),
-    (0x63e34604, bytes.fromhex("c1eb0b00"),     bytes.fromhex("d1402e00")),
-    (0x63e34608, bytes.fromhex("06"),           bytes.fromhex("08")),
-    (0x63e34610, bytes.fromhex("04"),           bytes.fromhex("06")),
-    (0x63e38c24, bytes.fromhex("000101030507"), bytes.fromhex("010201030406")),
-    # HD 30p 50M -> 194M 4:2:2
-    (0x63e34529, bytes.fromhex("642901000507"), bytes.fromhex("7a2902010406")),
-    (0x63e3453c, bytes.fromhex("c1eb0b00"),     bytes.fromhex("d1402e00")),
-    (0x63e34540, bytes.fromhex("06"),           bytes.fromhex("08")),
-    (0x63e34548, bytes.fromhex("04"),           bytes.fromhex("06")),
-    (0x63e38bd4, bytes.fromhex("000101030507"), bytes.fromhex("010201030406")),
-    # HD 60p 50M -> 194M 4:2:2
-    (0x63e34461, bytes.fromhex("642a01000507"), bytes.fromhex("7a2a02010406")),
-    (0x63e34474, bytes.fromhex("c1eb0b00"),     bytes.fromhex("d1402e00")),
-    (0x63e34478, bytes.fromhex("06"),           bytes.fromhex("08")),
-    (0x63e34480, bytes.fromhex("04"),           bytes.fromhex("06")),
-    (0x63e38b84, bytes.fromhex("000101030507"), bytes.fromhex("010201030406")),
-    # HD 120p 100M -> 200M 4:2:2
-    (0x63e342d1, bytes.fromhex("643301000107"), bytes.fromhex("7a3302010006")),
-    (0x63e342e4, bytes.fromhex("68201700"),     bytes.fromhex("08af2f00")),
-    (0x63e342e8, bytes.fromhex("07"),           bytes.fromhex("08")),
-    (0x63e342f0, bytes.fromhex("05"),           bytes.fromhex("06")),
-    (0x63e38ae4, bytes.fromhex("000101020107"), bytes.fromhex("010201020006")),
-]
+
+def parse_expected_blocks():
+    txt = (HERE / "p422_blocks.h").read_text()
+    stk_hex = re.search(r"STOCK_BYTES\[[^\]]+\]\s*=\s*\{([^}]*)\}", txt, re.S).group(1)
+    tgt_hex = re.search(r"TARGET_BYTES\[[^\]]+\]\s*=\s*\{([^}]*)\}", txt, re.S).group(1)
+    stk_b = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", stk_hex))
+    tgt_b = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", tgt_hex))
+    blk_s = re.search(r"BLK\[N_BLOCKS\]\s*=\s*\{(.*?)\n\};", txt, re.S).group(1)
+    out = []
+    for m in re.finditer(r"\{\s*0x([0-9a-fA-F]+)u,\s*(\d+)u,\s*(\d+)u", blk_s):
+        va, off, n = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+        out.append((va, stk_b[off:off+n], tgt_b[off:off+n]))
+    assert len(out) == 198, len(out)
+    return out
+
+
+EXPECTED_BLOCKS = parse_expected_blocks()
 
 
 def load_mod(path: pathlib.Path):
@@ -162,39 +145,49 @@ def run_life(code, entry_off, on_arg, mem_img: bytearray, *, fail_open=False, fa
 
 def main():
     code, on_off, off_off = load_mod(MOD_PATH)
-    orig = AVCAM_PATH.read_bytes()
+    orig = bytearray(AVCAM_PATH.read_bytes())
+    # Overlay real stock NTSC runtime RAM tables (for v7h slot 24 blocks in .bss)
+    for fname, base in [
+        ("mem_rt_t14_0x64200000.bin", 0x64200000), ("mem_rt_t10_0x64201608.bin", 0x64201608),
+        ("mem_rt_t18_0x641fece8.bin", 0x641FECE8), ("mem_rt_t40_0x641ff674.bin", 0x641FF674),
+        ("mem_rt_t1c_0x6460bb60.bin", 0x6460BB60), ("mem_rt_t44_0x6460b80a.bin", 0x6460B80A),
+    ]:
+        d = (DUMP_DIR / fname).read_bytes()
+        off = (base - PHYS_DELTA) - AVCAM_PHYS
+        orig[off : off + len(d)] = d
+    orig = bytes(orig)
     assert len(orig) > (G3C_PHYS - AVCAM_PHYS)
     assert orig[G3C_PHYS - AVCAM_PHYS] == 0x00, "G+0x3c is not 0 in stock av-cam.bin"
 
-    # 1. Verify all 30 stock bytes match real 4.04 av-cam.bin
+    # 1. Verify all 198 stock bytes match real 4.04 av-cam.bin + live stock tables
     for va, stk, _tgt in EXPECTED_BLOCKS:
         off = (va - PHYS_DELTA) - AVCAM_PHYS
         assert orig[off : off + len(stk)] == stk, f"Stock mismatch at {va:#x}"
-    print("[PASS] 1. All 30 blocks match real 4.04 av-cam.bin stock bytes")
+    print("[PASS] 1. All 198 blocks match real 4.04 av-cam.bin + runtime stock bytes")
 
-    # 2. ON writes exact 30 blocks (108 bytes), nothing else
+    # 2. ON writes exact 198 blocks (728 bytes), nothing else
     img = bytearray(orig)
     ret, log, writes = run_life(code, on_off, 1, img)
-    assert ret == 0 and "p422_on 0000001e" in log, f"ON failed: ret={ret}, log={log!r}"
+    assert ret == 0 and "p422_on 000000c6" in log, f"ON failed: ret={ret}, log={log!r}"
     assert "p422_pre_on 00000000" in log and log.index("p422_pre_on") < log.index("p422_on "), log
-    assert len(writes) == 30
+    assert len(writes) == 198
     expected_img = bytearray(orig)
     for va, _stk, tgt in EXPECTED_BLOCKS:
         off = (va - PHYS_DELTA) - AVCAM_PHYS
         expected_img[off : off + len(tgt)] = tgt
     assert img == expected_img, "Patched image differs from expected!"
-    print("[PASS] 2. ON patches exact 30 blocks (108 B), zero unintended changes")
+    print("[PASS] 2. ON patches exact 198 blocks (728 B: 30 Pro422 + 168 v7h), zero unintended changes")
 
     # 3. ON again is idempotent (0 writes)
     ret, log, writes = run_life(code, on_off, 1, img)
     assert ret == 0 and "p422_on 00000000" in log and len(writes) == 0
-    assert "p422_pre_on 3fffffff" in log, log  # = what a surviving warm OFF/ON would report
-    print("[PASS] 3. Second ON is idempotent (0 writes), pre-state 3fffffff")
+    assert "p422_pre_on 000000c6" in log, log
+    print("[PASS] 3. Second ON is idempotent (0 writes), pre-count 000000c6 (198)")
 
     # 4. OFF restores byte-identical stock
     ret, log, writes = run_life(code, off_off, 0, img)
-    assert ret == 0 and "p422_off 0000001e" in log and len(writes) == 30
-    assert "p422_pre_off 3fffffff" in log, log
+    assert ret == 0 and "p422_off 000000c6" in log and len(writes) == 198
+    assert "p422_pre_off 000000c6" in log, log
     assert img == orig, "OFF did not restore exact stock image!"
     print("[PASS] 4. OFF restores byte-for-byte identical 4.04 stock")
 
@@ -202,7 +195,7 @@ def main():
     ret, log, writes = run_life(code, off_off, 0, img)
     assert ret == 0 and "p422_off 00000000" in log and len(writes) == 0
     assert "p422_pre_off 00000000" in log, log
-    print("[PASS] 5. Second OFF is idempotent (0 writes), pre-state 00000000")
+    print("[PASS] 5. Second OFF is idempotent (0 writes), pre-count 00000000")
 
     # 6. Refusal on G+0x3c != 0 (ON refused; OFF still allowed)
     img_g = bytearray(orig)
@@ -240,15 +233,14 @@ def main():
     assert img_rb == orig, "Rollback did not restore exact stock image!"
     print("[PASS] 10. Partial write failure rolls back all 12 prior blocks cleanly")
 
-    # 11. Read-only pre-state on a half-patched image (blocks 0..9 target): mask 000003ff, only those reported,
-    #     the check itself writes nothing (ON then fills the other 20).
+    # 11. Read-only pre-state on a half-patched image (blocks 0..9 target): count 0000000a, ON fills the other 188.
     img_h = bytearray(orig)
     for va, _stk, tgt in EXPECTED_BLOCKS[:10]:
         off = (va - PHYS_DELTA) - AVCAM_PHYS
         img_h[off : off + len(tgt)] = tgt
     ret, log, writes = run_life(code, on_off, 1, img_h)
-    assert ret == 0 and "p422_pre_on 000003ff" in log and "p422_on 00000014" in log and len(writes) == 20, log
-    print("[PASS] 11. Pre-state mask reports a half-patched table (000003ff), then ON writes the other 20")
+    assert ret == 0 and "p422_pre_on 0000000a" in log and "p422_on 000000bc" in log and len(writes) == 188, log
+    print("[PASS] 11. Pre-state count reports a partially patched table (0000000a), then ON writes the other 188")
 
     print("\nALL 11 UNICORN CHECKS PASSED!")
 

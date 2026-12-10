@@ -1,19 +1,19 @@
-# MODS — handoff & roadmap (2026-12-09)
+# MODS — handoff & roadmap (2026-12-10)
 
 **Start here.** This is the short entry point for anyone (human or agent) picking up MODS work. Full build and test history of every mod: [`HANDOFF.md`](HANDOFF.md) (§4.x). Menu Touch details: [`HANDOFF_MENU_TOUCH.md`](HANDOFF_MENU_TOUCH.md). Install/run steps: [`README.md`](README.md).
 
 ## 1. Current state
 
 - **Target:** Sony A7 III (ILCE-7M3), firmware **4.04**, NTSC. RAM-only Mod Loader v2 (`MLV2`), MODS tab = MENU tab 7.
-- **Live pack:** `MLV2.TAR` `ba116dfa…` + `libJit.so` `898ea523…` (camera PASS 2026-12-09, `HANDOFF.md` §4.36). Manifest and all TAR members verified against `components/`.
-- **Camera:** stock (battery pull after the last run).
+- **Live pack:** `MLV2.TAR` `2ba6d43c…` + `libJit.so` `9959a750…` (**camera PASS 2026-12-10**, `HANDOFF.md` §4.38, `camera_logs/20261210_165109/`).
+- **Previous camera-verified pack backup:** `backup_pre_v7h_20261210/` (`MLV2.TAR` `ba116dfa…` + `libJit.so` `898ea523…`, camera PASS 2026-12-09, `HANDOFF.md` §4.36).
 - **Repo:** private `abetllacer/a7iii-mods-private`, branch `main`. This folder is the working copy.
 
 | Mod | State | Notes |
 |---|---|---|
 | Recipe Lab | ✅ camera-verified | 77 recipes; photo + movie banner; Picture Effect guard |
 | Film Sims 3D | ✅ camera-verified | 56 hardware 3D-LUT looks, baked into video/JPEG |
-| Pro 422 Bitrate | ✅ camera-verified | 6 NTSC modes → High 4:2:2 10-bit, 150/194/200 Mb/s. Spec: [`docs/PRO_422_BITRATE.md`](docs/PRO_422_BITRATE.md) |
+| Pro 422 Bitrate | ✅ camera-verified | 6 NTSC modes → High 4:2:2 10-bit (150/194/200 Mb/s) **+ `v7h` zero-seam `2×2` oversampled APS-C 1080p 59.94p** (198 blocks / 728 B, `p422_on 000000c6`). Requires 1× OFF 5 s → ON power-switch cycle after toggling ON for `v7h` I-cache reload. Spec: [`docs/PRO_422_BITRATE.md`](docs/PRO_422_BITRATE.md) |
 | Arri Curves | included as-is | from bionz-x-research, not re-tested |
 | Menu Touch Full | 🔶 partial | works in Sony tabs, **not inside the MODS tab** |
 | Mods Tab Look | ✅ | always on |

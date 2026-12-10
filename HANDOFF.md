@@ -760,6 +760,23 @@ Next step 2 of §4.27 is done. MTF now writes a RAM-only log, so one camera run 
 - Full Pro 422 Bitrate spec (stock vs Pro 422 bitrate per mode, levels, patch table, safety, measured rates, open items): `docs/PRO_422_BITRATE.md`.
 - From now on: after each mod change, rebuild, record hashes + camera result here, commit and push.
 
+### 4.38 `Pro422Bitrate.mod`: Integrated `v7h` Zero-Seam `2×2` Oversampled APS-C 1080p 59.94p (2026-12-10) — **CAMERA PASS**
+- **Backup before edit:** `backup_pre_v7h_20261210/` (`MLV2.TAR` `ba116dfa9a49953b081142cbfc49c46b414769fa0dcc9089a8018e9fabf1399e`, `libJit.so` `898ea523…`, `Pro422Bitrate.mod` `f9dc418ae29bb4a75714622f45c6dcdcf68e31b0769dd1dcf87322dd9f7925bd`, `manifest.json`, `run_a7m3_ram_test.py`, `src/pro_422_bitrate/`).
+- **What changed:** Merged the camera-verified `v7h` (`hd_60p_c16_fev7h_422_200m`, zero center seam `z=+0.43`, `0/809` dropped frames, `0x820a=0`, `1.0000` square pixels) `2×2` oversampled APS-C 1080p 59.94p patch (**168** essential blocks — K2 diagnostic flags `0x6433cd5e`/`0x6404d242` omitted) into `Pro422Bitrate.mod` alongside the existing **30** Pro 422 encoder blocks (**198 blocks / 728 bytes** total, `max_len=30`, zero overlaps, zero forbidden addresses).
+  - Generator: `src/pro_422_bitrate/gen_v7h_table.py` → `src/pro_422_bitrate/p422_blocks.h` (flat `uint8_t` arrays, zero pointers / zero `ABS32` relocs).
+  - Updated `src/pro_422_bitrate/pro_422_bitrate.c` to iterate all 198 blocks (`p422_pre_on`/`p422_pre_off` now log the patched-block count in hex, e.g. `000000c6` = 198, instead of a 32-bit bitmask).
+- **Important power-switch note:** Because `v7h` includes 2 RTOS `.text` code patches (`0x63d42274: 32 20 → 4c 20`, `0x63934dde: 4b → 4d`), after toggling **Pro 422 Bitrate = ON** in Tab 7 (`MODS`), do **one power-switch OFF (5 s) → ON cycle (keep battery in)** so the RTOS reloads its I-cache and activates `v7h` oversampling in APS-C 1080p 60p. When `APS-C / Super 35mm = Off`, 1080p 60p remains stock Full-Frame High 4:2:2 ~194 Mb/s; when `APS-C / Super 35mm = On`, 1080p 60p runs `v7h` `2×2` oversampled High 4:2:2 ~194 Mb/s. Toggle **OFF** + power-switch cycle (or battery pull) restores 100% stock.
+- **Build & Offline Verification:**
+  - `Pro422Bitrate.mod`: `4,464 B`, `fnv=0xb7defb78`, `sha256=b9e71986aed3116e27e6ab4ec18c91c3a52408d8260aac050fc4d2885cd1b784` (`Relocs OK`, `hooks: 0`).
+  - `MLV2.TAR`: `276,480 B`, `sha256=2ba6d43cf9ad6f72e5df7b4762a5cca38c9e436f69c646af3149c97e2833bc87`.
+  - `libJit.so`: `17,116 B`, `sha256=9959a75024f07adb590730deff278f9b68b90493cbd010b945657a884a2aec0b` (`diff=61 bytes, digest-only`).
+  - **Unicorn ARMv7 (`test_pro_422_bitrate_unicorn.py`):** **11/11 PASS** against real 4.04 `av-cam.bin` + stock NTSC runtime RAM tables (ON exact 198 blocks/728 B, idempotent ON/OFF, byte-for-byte stock restore, `G+0x3c != 0` guard, bad LIRO refusal, unexpected byte refusal, `/dev/mem` error, 12-block partial-write rollback, partial pre-state count).
+  - **Runner unit tests (`test_run_a7m3_ram_test.py`):** **5/5 PASS** (`Bundle OK`).
+- **Camera PASS (2026-12-10, `camera_logs/20261210_165109/`):**
+  - `pro_422_bitrate.log`: `p422_pre_on 00000000` → `p422_on 000000c6` (**198/198 blocks** written & verified on read-back, zero errors).
+  - `C0018.MP4` (Full Frame 1080p 59.94p): `High 4:2:2`, `yuv422p10le`, `187.87 Mb/s`, `0 / 450` dropped frames.
+  - `C0019.MP4` (APS-C Crop 1080p 59.94p, `v7h`): `High 4:2:2`, `yuv422p10le`, `185.76 Mb/s`, `0 / 420` dropped frames, zero center seam (`x=967|968` `z=+0.81`), `+22%` sharper edge gradient than FF.
+
 ## 5. Physical Sony A7 III (`FW 4.04`) RAM-Only USB Test
 
 > **Do NOT run `--run` without explicit user go-ahead and camera connected.**

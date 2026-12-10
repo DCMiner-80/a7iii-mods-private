@@ -24,6 +24,7 @@
  */
 
 #include <stdint.h>
+#include "p422_blocks.h"
 
 #define O_RDONLY    0
 #define O_WRONLY    1
@@ -41,62 +42,9 @@
 #define AVCAM_PHYS  0x035c6000u
 #define G3C_PHYS    (0x6433ccacu - PHYS_DELTA)
 
-#define N_BLOCKS    30
-
-typedef struct {
-    uint32_t va;
-    uint8_t  len;
-    uint8_t  stock[6];
-    uint8_t  target[6];
-} p422_block_t;
-
 static const uint8_t LIRO_HDR[16] = {
     0x0a, 0x00, 0x00, 0xea, 0x4f, 0x52, 0x49, 0x4c,
     0x04, 0x00, 0x00, 0x00, 0x44, 0x60, 0x5c, 0x63
-};
-
-static const p422_block_t BLK[N_BLOCKS] = {
-    /* 1. XAVC S 4K 24p 100M -> High 4:2:2 10-bit @ 150M */
-    { 0x63e34209u, 6, {0x64,0x33,0x01,0x00,0x05,0x07}, {0x7a,0x33,0x02,0x01,0x04,0x06} },
-    { 0x63e3421cu, 4, {0x68,0x20,0x17,0x00,0,0},       {0x46,0xc3,0x23,0x00,0,0}       },
-    { 0x63e34220u, 1, {0x07,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e34228u, 1, {0x05,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e38a94u, 6, {0x00,0x01,0x01,0x03,0x05,0x07}, {0x01,0x02,0x01,0x03,0x04,0x06} },
-
-    /* 2. XAVC S 4K 30p 100M -> High 4:2:2 10-bit @ 150M */
-    { 0x63e34079u, 6, {0x64,0x33,0x01,0x00,0x05,0x07}, {0x7a,0x33,0x02,0x01,0x04,0x06} },
-    { 0x63e3408cu, 4, {0x68,0x20,0x17,0x00,0,0},       {0x46,0xc3,0x23,0x00,0,0}       },
-    { 0x63e34090u, 1, {0x07,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e34098u, 1, {0x05,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e389f4u, 6, {0x00,0x01,0x01,0x03,0x05,0x07}, {0x01,0x02,0x01,0x03,0x04,0x06} },
-
-    /* 3. XAVC S HD 24p 50M -> High 4:2:2 10-bit @ 194M */
-    { 0x63e345f1u, 6, {0x64,0x29,0x01,0x00,0x05,0x07}, {0x7a,0x29,0x02,0x01,0x04,0x06} },
-    { 0x63e34604u, 4, {0xc1,0xeb,0x0b,0x00,0,0},       {0xd1,0x40,0x2e,0x00,0,0}       },
-    { 0x63e34608u, 1, {0x06,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e34610u, 1, {0x04,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e38c24u, 6, {0x00,0x01,0x01,0x03,0x05,0x07}, {0x01,0x02,0x01,0x03,0x04,0x06} },
-
-    /* 4. XAVC S HD 30p 50M -> High 4:2:2 10-bit @ 194M */
-    { 0x63e34529u, 6, {0x64,0x29,0x01,0x00,0x05,0x07}, {0x7a,0x29,0x02,0x01,0x04,0x06} },
-    { 0x63e3453cu, 4, {0xc1,0xeb,0x0b,0x00,0,0},       {0xd1,0x40,0x2e,0x00,0,0}       },
-    { 0x63e34540u, 1, {0x06,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e34548u, 1, {0x04,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e38bd4u, 6, {0x00,0x01,0x01,0x03,0x05,0x07}, {0x01,0x02,0x01,0x03,0x04,0x06} },
-
-    /* 5. XAVC S HD 60p 50M -> High 4:2:2 10-bit @ 194M */
-    { 0x63e34461u, 6, {0x64,0x2a,0x01,0x00,0x05,0x07}, {0x7a,0x2a,0x02,0x01,0x04,0x06} },
-    { 0x63e34474u, 4, {0xc1,0xeb,0x0b,0x00,0,0},       {0xd1,0x40,0x2e,0x00,0,0}       },
-    { 0x63e34478u, 1, {0x06,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e34480u, 1, {0x04,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e38b84u, 6, {0x00,0x01,0x01,0x03,0x05,0x07}, {0x01,0x02,0x01,0x03,0x04,0x06} },
-
-    /* 6. XAVC S HD 120p 100M -> High 4:2:2 10-bit @ 200M */
-    { 0x63e342d1u, 6, {0x64,0x33,0x01,0x00,0x01,0x07}, {0x7a,0x33,0x02,0x01,0x00,0x06} },
-    { 0x63e342e4u, 4, {0x68,0x20,0x17,0x00,0,0},       {0x08,0xaf,0x2f,0x00,0,0}       },
-    { 0x63e342e8u, 1, {0x07,0,0,0,0,0},                {0x08,0,0,0,0,0}                },
-    { 0x63e342f0u, 1, {0x05,0,0,0,0,0},                {0x06,0,0,0,0,0}                },
-    { 0x63e38ae4u, 6, {0x00,0x01,0x01,0x02,0x01,0x07}, {0x01,0x02,0x01,0x02,0x00,0x06} },
 };
 
 static inline long sc3(long n, long a, long b, long c)
@@ -226,26 +174,27 @@ int p422_life(void *bss, int on)
         return -4;
     }
 
-    /* 3. Inspect all 30 blocks before writing anything */
-    uint8_t prev[N_BLOCKS][6];
+    /* 3. Inspect all 198 blocks (30 Pro 422 + 168 v7h APS-C 1080p 60p oversampled) before writing anything */
+    uint8_t prev[TOTAL_BYTES];
     uint8_t need[N_BLOCKS];
-    uint32_t pre_mask = 0; /* bit i = block i already held the 4:2:2 target before this call (read-only check) */
+    uint32_t pre_cnt = 0; /* count of blocks already holding TARGET before this call */
     for (int i = 0; i < N_BLOCKS; i++) {
-        uint32_t pa = BLK[i].va - PHYS_DELTA;
+        uint32_t pa  = BLK[i].va - PHYS_DELTA;
+        uint32_t off = BLK[i].off;
         uint32_t len = BLK[i].len;
-        if (pread_all(fd, pa, prev[i], len) < 0) {
+        if (pread_all(fd, pa, prev + off, len) < 0) {
             log_line("pread_err", (uint32_t)i);
             sys_close(fd);
             return -5;
         }
-        int is_stock  = mem_eq(prev[i], BLK[i].stock, len);
-        int is_target = mem_eq(prev[i], BLK[i].target, len);
+        int is_stock  = mem_eq(prev + off, STOCK_BYTES + off, len);
+        int is_target = mem_eq(prev + off, TARGET_BYTES + off, len);
         if (!is_stock && !is_target) {
             log_line("unexpected_blk", BLK[i].va);
             sys_close(fd);
             return -6;
         }
-        if (is_target) pre_mask |= 1u << i;
+        if (is_target) pre_cnt++;
         if (on) {
             need[i] = is_target ? 0 : 1;
         } else {
@@ -253,19 +202,19 @@ int p422_life(void *bss, int on)
         }
     }
 
-    /* 3b. Read-only state report: which blocks were already 4:2:2 before this call.
-     *     3fffffff = all 30 patched (e.g. survived a warm OFF/ON), 00000000 = all stock. */
-    log_line(on ? "p422_pre_on" : "p422_pre_off", pre_mask);
+    /* 3b. Read-only state report: count of blocks already patched before this call (0xc6 = all 198). */
+    log_line(on ? "p422_pre_on" : "p422_pre_off", pre_cnt);
 
     /* 4. Apply writes with rollback on any write or read-back failure */
     int written = 0;
     int fail_idx = -1;
     for (int i = 0; i < N_BLOCKS; i++) {
         if (!need[i]) continue;
-        uint32_t pa = BLK[i].va - PHYS_DELTA;
+        uint32_t pa  = BLK[i].va - PHYS_DELTA;
+        uint32_t off = BLK[i].off;
         uint32_t len = BLK[i].len;
-        const uint8_t *want = on ? BLK[i].target : BLK[i].stock;
-        uint8_t rb[6];
+        const uint8_t *want = on ? (TARGET_BYTES + off) : (STOCK_BYTES + off);
+        uint8_t rb[MAX_BLK_LEN];
         if (pwrite_all(fd, pa, want, len) < 0 ||
             pread_all(fd, pa, rb, len) < 0 ||
             !mem_eq(rb, want, len)) {
@@ -278,7 +227,7 @@ int p422_life(void *bss, int on)
     if (fail_idx >= 0) {
         for (int j = 0; j <= fail_idx; j++) {
             if (!need[j]) continue;
-            pwrite_all(fd, BLK[j].va - PHYS_DELTA, prev[j], BLK[j].len);
+            pwrite_all(fd, BLK[j].va - PHYS_DELTA, prev + BLK[j].off, BLK[j].len);
         }
         log_line("write_fail_rb", (uint32_t)fail_idx);
         sys_close(fd);
