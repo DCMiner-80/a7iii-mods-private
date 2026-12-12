@@ -99,6 +99,26 @@ Please report reproducible issues with camera model and firmware, mod pack versi
 
 ## Credits and licensing
 
-This project builds on community research and contributions. Credit to ivica00 / bionz-x-research (Mod Loader v2, Arri Curves, Menu Touch), ma1co / sony-pmca-re (USB transport), voxivoid / recipe-lab-sony-pmca (Recipe Lab), and the ZVE10 plugin contributors (Film Sims 3D). See the [bundled MIT and GPL-3.0 licences](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/) and applicable upstream notices. Individual components retain their respective licences; this README does not relicense any third-party code or assets. Contributions and redistribution must respect applicable licensing and rights.
+This project would not exist without the original developers and the Sony camera reverse-engineering community. A7 III MODS builds on their work; it does not claim authorship of the upstream projects.
 
-Thanks to everyone contributing research, testing and feedback.
+### Mod credits
+
+| Mod / component | Original work and contributions |
+|---|---|
+| **Recipe Lab** | **André Domingues ([voxivoid](https://github.com/voxivoid))** — [recipe-lab-sony-pmca](https://github.com/voxivoid/recipe-lab-sony-pmca), original recipe application and all 77 recipes. A7 III port, live-view interface and integration by this project. |
+| **Film Sims 3D** | **[nolan2628](https://github.com/nolan2628)** — [ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin), original colour-pipeline hook and 56 ZPLOOK01 looks. A7 III port, compatibility fixes and integration by this project. |
+| **Arri Curves (Arrivederci)** | **[ivica00](https://github.com/ivica00)** and [bionz-x-research](https://github.com/ivica00/bionz-x-research) contributors — original ARRI-style gamma mod and A7 III port. Included here under the Arri Curves name. |
+| **Full Touch Menu** | **ivica00 / bionz-x-research** — original Menu Touch Full implementation and A7 III port. Adapted and tested for this pack. |
+| **Mods Tab Look** | **ivica00 / bionz-x-research** — original MODS tab appearance. |
+| **Pro 422 Bitrate** | **[A7 III MODS project](https://github.com/abetllacer)** — custom encoder-table modifications, bitrate increases and HD oversampling integration, building on community BIONZ X research. |
+| **6K 24p/30p** | **A7 III MODS project** — custom oversampled HD recording research and MODS toggle, building on community sensor and imaging-pipeline research. |
+| **Remove NTSC/PAL Banner** | **A7 III MODS project** — custom RAM-only warning suppression. |
+| **Mod Loader v2 (MLV2), MODS tab and RAM launcher** | **ivica00 / bionz-x-research** — original loader, menu integration, USB-to-RAM launcher and foundational A7 III FW 4.04 research. |
+| **Sony USB transport** | **[ma1co](https://github.com/ma1co)** and [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) contributors — USB communication library and protocol research. |
+| **Pack integration, Android installer and field testing** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** — project maintainer, A7 III adaptations, packaging, bug fixes and real-world camera testing. |
+
+Special thanks to all community researchers, testers and contributors who have shared findings, source code, feedback and camera test results. Please support and star the original projects as well.
+
+### Licensing
+
+Recipe Lab and Film Sims 3D are derived from GPL-3.0 projects and retain their GPL-3.0 licensing. MIT-licensed upstream components retain their MIT licences. See the [bundled licence texts](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/) and upstream notices. Individual components retain their respective licences; this README does not relicense third-party code or assets. Contributions and redistribution must respect applicable licensing and rights.
