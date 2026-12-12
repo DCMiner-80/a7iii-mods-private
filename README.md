@@ -59,32 +59,138 @@ By choosing to install or use these modifications, you accept the risks and resp
 - Use fast compatible SD cards and monitor temperature and remaining capacity. Stop recording and allow cooling if the camera displays a temperature warning.
 - The full three-stage Arrivederci port is experimental research, not included in the current pack.
 
-## Install on a computer (macOS)
+## Installation guide — Windows, macOS and Android
 
-```bash
-git clone https://github.com/abetllacer/a7iii-mods-private.git
-cd a7iii-mods-private
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python run_a7m3_ram_test.py --check
-```
+Choose either the desktop launcher (Windows/macOS) or the Android USB-OTG installer. They load the mods into camera RAM; no permanent firmware update is required.
 
-`--check` is read-only: it verifies pack hashes and that the camera is visible on USB.
+### 1. Prepare the camera (all platforms)
 
-## Run on the camera
+- Confirm **Sony A7 III (ILCE-7M3), firmware 4.04** in MENU → Setup → Version. USB device detection alone does not verify model or firmware.
+- Charge the battery, back up footage and remove both SD cards (recommended for desktop; required by the Android workflow). Close any camera-control software.
+- With no recording or transfer running, power OFF, remove the battery for 10–15 seconds, reinsert it and turn the camera ON. Do this before each fresh installation.
+- Set **Network → Bluetooth Function → Off** and **Setup → USB Connection → Mass Storage**. If Bluetooth was on, power-cycle after disabling it.
+- Use a reliable USB data cable, not a charge-only cable. Connect directly to the computer or phone.
 
-1. Confirm ILCE-7M3 firmware 4.04. Fully cold-reset the camera before installing (power off, battery out 10–15 seconds, then reinsert). Use a charged battery and back up cards. **Bluetooth Function = Off**, **USB Connection = Mass Storage** (MTP is refused). Connect USB.
-2. Unmount camera disks if mounted (only volumes named *Sony DSC Media*): `diskutil list`, then `diskutil unmountDisk /dev/diskN` using the correct camera disk identifier.
-3. Run `sudo .venv/bin/python run_a7m3_ram_test.py --run`. Follow the launcher prompts and never interrupt an active transfer.
-4. After the operation finishes, unplug USB, MENU → tab 7 **MODS**. Enable only the intended mod and follow any required switch cycle.
-5. Optional, before power-off: plug back in (Mass Storage), unmount, `sudo .venv/bin/python run_a7m3_ram_test.py --fetch-logs` (read-only; copies mod logs to `camera_logs/`).
-6. To return to stock: stop recording and finish all transfers, turn off the mods and camera, remove battery for 10–15 seconds, then reinsert and verify stock menu and recording. A normal power-switch cycle alone may retain RAM patches. If stock operation does not return, stop and seek appropriate service/support.
+### 2. macOS installation
 
-Windows: the launcher can use Python and a compatible libusb (WinUSB) driver, run as Administrator; driver setup and operation are platform-dependent.
+**Requirements:** Python 3, Terminal, the repository files and a USB data cable. Install Python from [python.org](https://www.python.org/downloads/) if needed. Git is optional if downloading the ZIP.
 
-### Android installer (experimental)
+1. On GitHub, choose **Code → Download ZIP**, extract it and open Terminal in the extracted folder (the folder containing `run_a7m3_ram_test.py`). Alternatively clone it with Git:
 
-The separate [android-mod-installer branch](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android) contains the Android USB-OTG installer. v0.7.0 has passed an actual installation and receipt verification on my camera. Follow the branch-specific preparation instructions (including empty SD slots and unmounted storage); Android USB permission prompts and disconnect/reconnect may still be necessary. Do not assume compatibility with every phone, cable or Android version. The current APK is a debug/release-candidate build, not a fully supported public release.
+   ```bash
+   git clone https://github.com/abetllacer/a7iii-mods-private.git
+   cd a7iii-mods-private
+   ```
+
+2. Create a Python virtual environment and install the pinned dependencies:
+
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+3. Connect the prepared camera. If a Sony DSC Media disk is mounted, identify it with:
+
+   ```bash
+   diskutil list external
+   ```
+
+   Unmount only the verified camera disk, replacing `/dev/diskN` with its actual identifier (never select your Mac's disk):
+
+   ```bash
+   diskutil unmountDisk /dev/diskN
+   ```
+
+4. Run the read-only preflight:
+
+   ```bash
+   .venv/bin/python run_a7m3_ram_test.py --check
+   ```
+
+   Continue only if the pack hashes are valid and the output says `PREFLIGHT READY: detected 054C:0C02`. A preflight NOTE is not a pass, even if the command exits successfully.
+
+5. Load the mods:
+
+   ```bash
+   sudo .venv/bin/python run_a7m3_ram_test.py --run
+   ```
+
+   Enter your Mac administrator password if requested and type `YES` at the launcher's confirmation. Do not unplug or switch off the camera during transfer. Continue to step 4 below after the launcher finishes successfully.
+
+### 3. Windows installation (PC)
+
+**Requirements:** Python 3, PowerShell, [Zadig](https://zadig.akeo.ie/) for the WinUSB driver when needed, and a USB data cable. Windows driver setup is based on the existing community pack instructions; this expanded guide has not been independently tested on a Windows PC.
+
+1. Download and install Python from [python.org](https://www.python.org/downloads/windows/). Enable **Add Python to PATH** if offered.
+2. Download **Code → Download ZIP** from GitHub and extract it. Open PowerShell **as Administrator** and change to the extracted folder containing `run_a7m3_ram_test.py`. Alternatively, with Git installed:
+
+   ```powershell
+   git clone https://github.com/abetllacer/a7iii-mods-private.git
+   cd a7iii-mods-private
+   ```
+
+3. Create a virtual environment and install the repository dependencies (no PowerShell activation or execution-policy changes are necessary):
+
+   ```powershell
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+4. Connect the prepared camera in Mass Storage mode. Close Explorer windows accessing camera media. If the compatible WinUSB driver is not already available, open Zadig as administrator, choose Options → List All Devices, and identify the **Sony camera by USB ID 054C:0C02**. Select WinUSB and install/replace the driver only for that exact camera interface. The camera's service-mode USB ID is **054C:0336** and also requires a compatible WinUSB driver when it appears. Follow the upstream driver setup guidance linked in the [community pack README](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/README.md). Never select another USB device. Replacing the stock Mass Storage driver may affect normal camera file browsing; restore the original driver via Windows Device Manager when needed.
+5. Run the read-only preflight:
+
+   ```powershell
+   .\.venv\Scripts\python.exe run_a7m3_ram_test.py --check
+   ```
+
+   Continue only if the pack hashes are valid and `PREFLIGHT READY: detected 054C:0C02` appears. If USB detection or driver setup fails, stop and resolve it first.
+6. Load the mods:
+
+   ```powershell
+   .\.venv\Scripts\python.exe run_a7m3_ram_test.py --run
+   ```
+
+   Type `YES` at the confirmation. Keep the camera connected until the operation finishes. If the service-mode driver is missing and installation fails, do not blindly retry; resolve the driver issue and perform a fresh cold reset before any new installation.
+
+### 4. After desktop installation (Windows/macOS)
+
+1. After successful transfer and service-mode exit, disconnect USB and wait for normal shooting mode. Open MENU → tab 7 **MODS**.
+2. Enable the desired mod. Follow the mandatory [6K activation steps](#️-6k-24p30p--mandatory-activation-steps) and power-switch requirements above.
+3. Record and inspect a short test clip before important footage. A successful USB transfer alone does not establish every mod works.
+4. Optional: before powering off, reconnect in Mass Storage mode and unmount camera volumes on macOS as above. Retrieve the receipt and logs using the platform command below:
+
+   macOS:
+   ```bash
+   sudo .venv/bin/python run_a7m3_ram_test.py --fetch-logs
+   ```
+
+   Windows (administrator PowerShell):
+   ```powershell
+   .\.venv\Scripts\python.exe run_a7m3_ram_test.py --fetch-logs
+   ```
+
+   Logs are saved under `camera_logs/`. This is a read-only receipt/log retrieval, not another installation.
+
+### 5. Android installation (USB OTG, experimental)
+
+**[Download Android APK (Google Drive)](https://drive.google.com/file/d/1ixkIsl_-7M-9J4Jrmai3Ga4IBCM6VR0E/view?usp=drivesdk)**
+
+1. Use a compatible Android phone (Android 9 or later) with USB host/OTG support. Download the APK from the maintainer's link and allow installation from that source if prompted. It is an experimental release candidate, not a Play Store release.
+2. Prepare the camera using step 1: FW 4.04, charged battery, cold reset, **both SD slots empty**, Bluetooth OFF, Mass Storage USB, and no mounted camera storage.
+3. Connect the camera to the phone via a compatible USB OTG data cable/adapter. Open A7 III MODS and allow Android's USB access prompt.
+4. Tap **Apply Mods** once. Keep the cable connected until transfer ends. Do not start a second installation while a receipt is pending.
+5. When prompted or once transfer is complete, disconnect USB, leave the battery inserted, and verify MENU → MODS is visible and the camera responsive.
+6. Reconnect the same camera within five minutes while the app session is still open. The v0.7.0 flow attempts one automatic read-only receipt verification; grant USB permission if asked. A success toast indicates verified completion. If verification remains pending or fails, do not automatically reinstall.
+7. After completion and disconnection, reinsert the SD cards when the camera is off, then test recording. Follow the mod-specific power-cycle instructions.
+
+The [Android source and detailed notes](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android) are on a separate branch. v0.7.0 installation and receipt verification have been observed on the maintainer's camera, but compatibility with all phones and cables is not guaranteed. The linked APK is supplied by the maintainer; its file hash and contents have not been independently verified for this README.
+
+### 6. Returning to stock / troubleshooting
+
+- To clear the RAM pack, finish all recording and transfers, turn off the mods and camera, remove the battery for 10–15 seconds, reinsert and verify normal stock operation. A regular OFF/ON power-switch cycle with the battery inserted may retain mods.
+- If installation fails, save the error/log if available. Do not disconnect during an active transfer or repeatedly retry an ambiguous activation. If the operation has ended and the camera is responsive, perform a cold reset before attempting another install.
+- If dependencies fail to install, report your OS, Python version and exact error. Do not skip the dependency or hash checks.
+- If stock operation does not return after a cold reset, stop and seek appropriate service/support.
 
 ## Reporting bugs
 
