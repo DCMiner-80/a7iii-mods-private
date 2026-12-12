@@ -35,6 +35,19 @@ By choosing to install or use these modifications, you accept the risks and resp
 
 **Important:** Pro 422's 10-bit coded output does not mean true 10-bit sensor/ISP output. The underlying image pipeline remains 8-bit. The improvements are higher bitrate, chroma sampling and encoder coding precision. See [Pro 422 technical notes](docs/PRO_422_BITRATE.md); some implementation details there describe earlier builds.
 
+### ⚠️ 6K 24p/30p — mandatory activation steps
+
+> [!WARNING]
+> **DO NOT select or record in XAVC S 4K while the 6K 24p/30p mod is enabled.** This mod is intended for oversampled Full HD (1080p), not 4K recording.
+
+1. Stop recording. Set File Format to **XAVC S HD** and select **24p 50M** or **30p 50M** (NTSC).
+2. Make sure **Pro 422 Bitrate is OFF**. Do not enable both mods together.
+3. Open MENU → MODS → **6K 24p/30p** and toggle it ON.
+4. Turn the camera's physical power switch **OFF**, wait at least **5 seconds**, then switch it **ON** again. Keep the battery inserted. This power cycle is required to load the mod correctly.
+5. Record a short test clip and verify the image before shooting important footage.
+
+**Repeat the OFF → wait 5 seconds → ON power cycle every time you enable this mod.** Skipping it can cause scrambled footage. When disabling the mod, perform the same power cycle before returning to 4K or switching to another recording configuration. Do not remove the battery for this activation step; a battery removal clears the RAM-only mod pack.
+
 ### Known issues and operating precautions
 
 - Use NTSC modes for Pro 422; PAL and unlisted recording modes are not covered. Actual bitrate varies with scene and mode. Camera playback may glitch with 4:2:2 files; verify clips on a computer in a compatible decoder.
