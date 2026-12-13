@@ -33,7 +33,8 @@ launcher `--check` OK (no camera attached). Known pre-existing failures not touc
 U5, U6, U8, U9 narrowed; see FEASIBILITY_AUDIT §6. No code changes, no camera runs.
 
 ## Next research steps (in order)
-1. U5: read-only camera probe of `Bkup_Read_Setting_Attr` ids (or run `recset_probe`) for fps/format.
+1. U5: **probe built** (2026-12-14): `research/tenbit/bkset_probe/` scans setting ids `0x01070000..0x01071bff` via
+   libbackup `Backup_get_datasize`/`Backup_read` (read-only, canary + 2.5 s budget, 12 Unicorn tests). Waiting for a camera run.
 2. U9: decode the int passed to the ISO/WB/iris/shutter `UserSetProperty` setters.
 3. U6: identify the display driver IC behind VPH register `0x35` (datasheet/upstream) before any custom-LUT work.
 4. U8 shutter step test mod.
