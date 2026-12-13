@@ -29,9 +29,10 @@ static const uint16_t CS_ANGLES_X10[] = { 450, 900, 1440, 1728, 1800, 2160, 2700
  * angle = 360 * fps / den = 360 * fps_milli / (1000 * den); x10 -> 3600 * fps_milli / (1000 * den). */
 static inline uint32_t cs_angle_x10(uint32_t fps_milli, uint32_t den)
 {
-    uint64_t n = (uint64_t)3600u * fps_milli;
-    uint64_t d = (uint64_t)1000u * den;
-    return (uint32_t)((n + d / 2u) / d);
+    /* 32-bit only (no __aeabi_uldivmod on the camera): fps_milli <= 240000 -> n <= 864e6, den <= 8000 -> d <= 8e6. */
+    uint32_t n = 3600u * fps_milli;
+    uint32_t d = 1000u * den;
+    return (n + d / 2u) / d;
 }
 
 /* Result of a pick. ok = 0 when no allowed shutter exists (fps out of range). */
