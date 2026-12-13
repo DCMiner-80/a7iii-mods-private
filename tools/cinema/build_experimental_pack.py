@@ -87,6 +87,10 @@ def main():
            f'    "libJit.so": (\n        {len(lj)},\n        "{sha(lj)}",\n    ),\n' "}")
     runner, n = re.subn(r"PINNED_FILES = \{.*?\n\}", pin, runner, count=1, flags=re.S)
     assert n == 1
+    anchor = '    "/tmp_bt/mods/sixk_2430.log",\n'
+    assert runner.count(anchor) == 1
+    runner = runner.replace(anchor, anchor + '    "/tmp_bt/mods/cinema_hud.log",\n'
+                                              '    "/tmp_bt/mods/pro_422_advanced.log",\n')
     (OUT / "run_a7m3_ram_test.py").write_text(runner)
     (OUT / "BUILD_INFO.txt").write_text(
         "EXPERIMENTAL Cinema Update pack (branch cinema-update). Not a stable release.\n"

@@ -330,6 +330,8 @@ FETCH_LOG_PATHS = (
     "/tmp_bt/mods/nr_strong.log",
     "/tmp_bt/mods/no_tv_nag.log",
     "/tmp_bt/mods/sixk_2430.log",
+    "/tmp_bt/mods/cinema_hud.log",
+    "/tmp_bt/mods/pro_422_advanced.log",
 )
 # GET_FILE2 joins SET_FILE_PATH to the Jiritsu area base (/tmp/jiritsu) without a `..` filter; bionz E0811
 # read /tmp_bt on 4.04 with the relative form `../../tmp_bt/<name>`. The absolute form is the fallback.

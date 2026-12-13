@@ -9,14 +9,14 @@ Branch: `cinema-update` (local, from `main` `c10f440`). Production pack untouche
 | # | Phase | State |
 |---|---|---|
 | 0 | Discovery | done — see `CINEMA_UPDATE_RESEARCH.md` |
-| 1 | Shared framework `src/cinema_common/` | in progress |
-| 2 | Recording Red Frame | pending (part of the HUD mod) |
-| 3 | Pro 422 Advanced | pending |
-| 4 | Cinema HUD | pending |
-| 5 | Auto Shutter Angle | pending |
-| 6 | LUT monitoring | pending |
-| 7 | Tests | pending |
-| 8 | Experimental pack | pending |
+| 1 | Shared framework `src/cinema_common/` | done (`f4cece2`) |
+| 2 | Recording Red Frame | done in Cinema HUD — ready for camera testing |
+| 3 | Pro 422 Advanced | done (`1a15748`) — ready for camera testing |
+| 4 | Cinema HUD | done, partial (fps/format/extras unavailable) |
+| 5 | Auto Shutter Angle | blocked (no set API); calculator done (`24683ed`) |
+| 6 | LUT monitoring | research only; offline tools done (`24683ed`) |
+| 7 | Tests | done — `CINEMA_UPDATE_TEST_REPORT.md` |
+| 8 | Experimental pack | done (`89027dc`), `experimental/cinema_update/`; no APK |
 
 ## Tools found (Phase 0)
 
@@ -37,3 +37,5 @@ Branch: `cinema-update` (local, from `main` `c10f440`). Production pack untouche
 ## Checkpoint log
 
 - 2026-12-13: Phase 0 complete; branch created; production pack backed up.
+- 2026-12-13: Phases 1–8 complete offline. Next: owner camera run per `CINEMA_UPDATE_CAMERA_TEST_GUIDE.md`.
+  Resume point for another session: `CINEMA_UPDATE_FINAL_REPORT.md` → "Next steps".

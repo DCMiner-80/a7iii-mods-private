@@ -1,0 +1,80 @@
+# Cinema Update — camera test guide (owner-run)
+
+EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
+camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
+
+Pack: `experimental/cinema_update/` — `MLV2.TAR adde8394…`, `libJit.so 47d85524…`.
+Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
+Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
+
+## 0. Load the pack
+
+1. Camera: NTSC, **Bluetooth Function Off**, **USB Connection Mass Storage**. Pull the battery 10 s, power on.
+2. Connect USB. Unmount only volumes named *Sony DSC Media*:
+   ```bash
+   diskutil list
+   ```
+   ```bash
+   diskutil unmountDisk /dev/diskN
+   ```
+3. From the repo:
+   ```bash
+   cd experimental/cinema_update && sudo ../../.venv/bin/python run_a7m3_ram_test.py --run
+   ```
+4. Unplug USB. MENU → tab 7 **MODS**. Expect both **Pro 422 Advanced** and **Cinema HUD** listed, both off.
+
+## 1. Cinema HUD — standby soak (thread safety of the recording query)
+
+1. MODS → Cinema HUD → open its submenu. Check the 8 rows: Red Frame, Frame Blink, Cine Guide, Social Guide,
+   Rule of Thirds, Center Cross, Status Line, Rec Detect. Set **Status Line On**, others default. Back, turn it **ON**.
+2. Leave MENU, dial on Movie, 4K 24p. Expect a small status line `STBY  FPS --  P422 …` and no red frame.
+3. Leave the camera in standby **5 minutes**, touching nothing. Any freeze, reboot or error → stop, pull battery, report.
+
+## 2. Red frame
+
+1. Record 10 s. The red frame must appear within ~0.5 s of the REC start and the status shows `REC mm:ss`.
+2. Stop. The frame must disappear within ~0.5 s.
+3. Repeat with Red Frame = Thin / Medium / Thick and Frame Blink On.
+4. Start recording, open MENU, close it, press DISP through all views. The frame must come back after each.
+5. Card nearly full (or a card with ~10 s left): record until the camera stops. The frame must go away.
+6. Rec Detect = Off: no frame ever appears (this is the safe fallback if step 1 showed problems).
+
+## 3. Guides
+
+1. Cine Guide 2.39:1, then 2.35:1, 4:3; Social Guide 1:1, 4:5, 9:16; Rule of Thirds; Center Cross.
+2. Compare with the live image: the 2.39 lines must sit on a 16:9 image's top/bottom evenly; take a photo of the LCD
+   for each. (The geometry assumes the 16:9 image occupies 640×405 at y = 37 of the movie overlay; this is the main
+   unverified assumption.)
+3. Check that Sony's focus box, warnings and menus still show above/through the guides.
+
+## 4. HUD off
+
+Turn Cinema HUD OFF: everything it drew must disappear. Turn it ON/OFF 5 times quickly.
+
+## 5. Pro 422 Advanced — defaults
+
+1. Open its submenu: 6 rows (4K 24p, 4K 30p, HD 24p, HD 30p, HD 60p, HD 120p). Defaults: 422 200M, 422 200M,
+   422 194M, 422 194M, 194M+v7h, 422 200M (same as the production Pro 422 Bitrate).
+2. Turn it ON. Because HD 60p includes v7h: **unplug USB, power switch OFF 5 s → ON** (no battery pull).
+3. Record 10 s each in 4K 24p and HD 120p; check on the Mac: `High 4:2:2`, `yuv422p10le`, about 200 Mb/s.
+
+## 6. Pro 422 Advanced — per-mode options
+
+1. Set 4K 24p = **Stock**, leave others. Record 4K 24p: must be stock (`High`, 4:2:0 8-bit, ~100 Mb/s).
+2. Set 4K 24p = **422 150M**: record, expect ~150 Mb/s 4:2:2 10-bit.
+3. Set 4K 24p = **422 100M** (never tested before): record 30 s of a detailed moving scene. Report bitrate and any
+   stutter or "recording stopped" message.
+4. Start recording, then try to change a row in the submenu (if the camera lets you open it): the change must not
+   apply until you stop (the log shows `p4a_rec_deferred`).
+5. With **6K 24p/30p ON**, turning Pro 422 Advanced ON must fail (log `p4a_6k_on`).
+
+## 7. Logs and back to stock
+
+1. Plug in USB (Mass Storage), unmount, then:
+   ```bash
+   cd experimental/cinema_update && sudo ../../.venv/bin/python run_a7m3_ram_test.py --fetch-logs
+   ```
+   This copies `cinema_hud.log` and `pro_422_advanced.log` (plus the others) to `experimental/cinema_update/camera_logs/`.
+2. Pull the battery 10–15 s.
+
+Report for each step: pass / fail / what you saw, plus the clips' file names.
