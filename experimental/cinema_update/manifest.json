@@ -1,0 +1,61 @@
+{
+  "target": "ILCE-7M3",
+  "firmware": "4.04",
+  "version": "cinema-update-experimental",
+  "stable": false,
+  "files": {
+    "MLV2.TAR": {
+      "bytes": 296960,
+      "sha256": "adde8394c622399b202b6231595bf07b0ba7d1ca129e2faaf7373dea52cb799e"
+    },
+    "libJit.so": {
+      "bytes": 17116,
+      "sha256": "47d8552489ed79f14ef46a74071ccaf5295a1941b2ca1edb7cfca45725826e71"
+    },
+    "Pro422Advanced.mod": {
+      "display_name": "Pro 422 Advanced",
+      "bytes": 6208,
+      "sha256": "64df5f3741e9036b8f52e0269ba11387d732bebbcd407400aee45f661abbcd85"
+    },
+    "CinemaHUD.mod": {
+      "display_name": "Cinema HUD",
+      "bytes": 8520,
+      "sha256": "3f1577fc186f51c55854674882939b03a248dd7f0dff6adf0a184f9134d7086d"
+    },
+    "FilmSims3D.mod": {
+      "display_name": "Film Sims 3D",
+      "bytes": 158596,
+      "sha256": "3546ad9aeae0d5f9f10f9ae139701bf6cf6926fc920917b7cf85cf301abf6c4e"
+    },
+    "RecipeLab.mod": {
+      "display_name": "Recipe Lab",
+      "bytes": 9248,
+      "sha256": "9a7f611c7c53163edcadd5a28553374092e8bcb794a63249f503029eae43fe9c"
+    },
+    "ArriCurves.mod": {
+      "display_name": "Arri Curves",
+      "bytes": 1140,
+      "sha256": "24e9c3d38b42989a313b55ef023e4a7a45727e8574c36246d3604439c3b76440"
+    },
+    "MenuTouchFull.mod": {
+      "display_name": "Full Touch Menu",
+      "bytes": 5104,
+      "sha256": "24ec76dc39f1908a4a6500bc75d85c2b412daf92e752d32c4c405a6c3a241b37"
+    },
+    "NoTvNag.mod": {
+      "display_name": "Remove NTSC/PAL Banner",
+      "bytes": 1584,
+      "sha256": "52a0210f1e2cf83dac04d285be5d3d98d6e8d0f925d71a6ef727e5a8d9377f60"
+    },
+    "Sixk2430.mod": {
+      "display_name": "6K 24p/30p",
+      "bytes": 2200,
+      "sha256": "462a18e66b3aaadb75e03833a55775571b13cef08bc7dee64a75bb3d5624cb33"
+    },
+    "ModsTabLook.mod": {
+      "display_name": "Mods Tab Look",
+      "bytes": 1996,
+      "sha256": "d3c6cf786da79235f7ff113e7a4f98d049547d695ecfd6fdbd119a7605c90da7"
+    }
+  }
+}
