@@ -39,10 +39,10 @@ Evidence: S static, Src source/upstream, E emulator, P physical (already on reco
 | HUD — remaining time | POSSIBLE | Low | S | no | No |
 | HUD — battery % | POSSIBLE | Low | S | no | No |
 | HUD — temperature | POSSIBLE | Low | S | no | No |
-| HUD — ISO | POSSIBLE | Low | S | no | No |
+| HUD — ISO | POSSIBLE | Medium | S (`ACT_ISOSensitivity` setter) | no | No |
 | HUD — aperture | POSSIBLE | Medium | S | no | No |
 | HUD — shutter / angle | POSSIBLE | Medium | S | no | No |
-| HUD — white balance | POSSIBLE | Low | S | no | No |
+| HUD — white balance | POSSIBLE | Medium | S (`ACT_IconWbMode` setter) | no | No |
 | HUD — audio meters | POSSIBLE | Low | S | no | No |
 | HUD — power-cycle warning | POSSIBLE | Medium | S | log only | No |
 | HUD — guides (2.39, 2.35, 4:3, 1:1, 4:5, 9:16, thirds, cross) | VERY POSSIBLE | Medium | E | implemented | Yes (T2, one photo) |
@@ -63,5 +63,6 @@ Evidence: S static, Src source/upstream, E emulator, P physical (already on reco
 | LUT — custom 3D via CamCore, monitor only | NOT POSSIBLE | High | S, Src, P | — | No |
 | LUT — `.cube` conversion | VERY POSSIBLE | High | E | tool done | No |
 | LUT — import / slots / intensity | POSSIBLE | Low | S | no | No |
-| LUT — LCD-only / EVF / HDMI | POSSIBLE | Low | S | no | No |
+| LUT — LCD-only / EVF (preset level) | POSSIBLE | Medium | S, Src (a6700 E9868) | no | No |
+| LUT — custom tables on LCD / EVF / HDMI | POSSIBLE | Low | S (preset register only) | no | No |
 | LUT — S-Log3 recording preserved | VERY POSSIBLE (Sony assist) / POSSIBLE Low (custom) | | S | — | No |

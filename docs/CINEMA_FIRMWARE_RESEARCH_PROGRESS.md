@@ -29,8 +29,11 @@ Pro 422 Advanced 18/18, Cinema HUD 23/23, shutter 6/6, LUT 17/17, Pro422Bitrate 
 launcher `--check` OK (no camera attached). Known pre-existing failures not touched: `movie_nr` test (mod removed earlier),
 `test_sd_boot_qemu.py`.
 
+## Round 2 (2026-12-13)
+U5, U6, U8, U9 narrowed; see FEASIBILITY_AUDIT §6. No code changes, no camera runs.
+
 ## Next research steps (in order)
-1. U5 encoder-setup object owner (unlocks HUD fps/format).
-2. U9 widget-setter hooks for HUD values (UI thread).
-3. U6 channel-8 receiver (decides custom LUT feasibility).
+1. U5: read-only camera probe of `Bkup_Read_Setting_Attr` ids (or run `recset_probe`) for fps/format.
+2. U9: decode the int passed to the ISO/WB/iris/shutter `UserSetProperty` setters.
+3. U6: identify the display driver IC behind VPH register `0x35` (datasheet/upstream) before any custom-LUT work.
 4. U8 shutter step test mod.

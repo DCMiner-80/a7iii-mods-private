@@ -244,3 +244,52 @@ classes, e.g. shutter `0x4b94cd`) — they run on the UI thread with already-for
 
 Closest viable alternative now: Sony's built-in Gamma Display Assist (menu) + desktop `.cube` tools. That is not a
 custom monitoring LUT and must not be labelled as one.
+
+---
+
+## 6. Research round 2 (2026-12-13, static only)
+
+### U5 — where the selected recording mode lives
+- The encoder-mode lookup `0x639f1e78` is in `enc/imola_enc_param.cpp` (log `found config_start_param_avc index:%d`).
+  It copies the request (`0x88` B) into the channel object at `+0x6e4` and stores the matched record at `+0x7e0`. Its
+  only caller is `0x639f4622` in `enc/imola_enc_state.cpp`; the object is the encoder channel context, not a fixed
+  global. **A HUD cannot read it at a fixed address**; it would need a read-only RAM search like `recset_probe`.
+- Linux side: settings are read with `BackupManager::Bkup_Read_Setting_Attr(int, int, void*)` (used by
+  `WrapperSettingUtil::readBackup` `0x2edbf1`, `isSlowAndQuickBackupOn` `0x2ef611`, `CmnRecUtil::getMovieMedia`,
+  `CmnViewBigModelUtil::isHFR`, `isProxyRecordingOn`; 184 call sites). The Record Setting backup id was **not**
+  identified statically.
+- S&Q / HFR state is readable: `WrapperSettingUtil::isSlowAndQuickMovie` = `getExposureMode() − 0x3e ≤ 3`,
+  `isHFRMode` = `getExposureMode() − 0x36 ≤ 3` (viewUnified2 `0x2eeb27`, `0x2eeb13`).
+- libObj documents the internal enums: `RecFrameRate (0:60P / 1:60I / 2:30P / 3:24P / 4:120P / 5:240P)`,
+  `ImgFrameRate (0:60_50 / 1:120_100 / 2:240_200)` (strings).
+- Verdict unchanged: HUD FPS/format **POSSIBLE, Medium**. Best next step: a read-only camera probe of
+  `Bkup_Read_Setting_Attr` ids, or the existing `recset_probe` kit.
+
+### U9 — Sony widget setters usable as HUD data hooks
+- Direct per-value setters (UI thread): `ACT_IconWbMode::UserSetProperty(int)` `0x4d6509`,
+  `ACT_ISOSensitivity::UserSetProperty(int)` `0x4f17cd`, `ACT_IconIris::UserSetProperty(int)` `0x4f34fd`,
+  `ACT_IconShutterSpeed::UserSetProperty(int)` `0x4b94cd`, `ACT_MeterIrisSS::UserSetProperty(int,int)` `0x4cec55`.
+- Battery, recording timer, audio level, movie format and frame rate have **no** exported per-widget setter; they
+  are updated through the generic widget property system (`AppWidgetBase`, `WidgetUpdateSync`). They are reachable
+  only by finding their model reads.
+- Effect: ISO / aperture / shutter / WB on the HUD → **POSSIBLE, Medium** (hook points identified, values' encoding
+  not decoded). Battery % / remaining / audio / temperature stay **POSSIBLE, Low**.
+
+### U6 — who receives the monitor-LUT command
+- `0x63a56fdc` wraps the payload in a message (type 2, id `0x66`, channel, length) and posts it to mailbox
+  `0x8f013a` (literal `0x63a57074`). The surrounding module is **VPH** (panel output: strings `vph_update_faceframe`,
+  `vph_clk_ctrl_set_async_panel`, `vph_clk_port_output_enable_panel`). The payload `{0xB0, 0x35, idx}` has the shape of
+  a register write to an external display device (device/opcode `0xB0`, register `0x35`, value = preset).
+- Upstream a6700 evidence (prism-research E9868) shows separate `SetMonitorLut` executes for DevPanel / Dev / DevEvf /
+  DevExtEvf, with HDMI on another path → **LCD and EVF are probably separately addressable** (preset level).
+- Conclusion: Sony's monitor LUT is a preset register in the panel/EVF driver. Custom tables would mean writing
+  unknown display-chip registers, which the project rules forbid until that chip's register map is known.
+  Custom 1D/3D monitoring stays **POSSIBLE, Low** and **not ready for testing**. LCD-only vs EVF at preset level:
+  **POSSIBLE, Medium** (upstream structure, not A7 III-verified).
+
+### U8 — shutter step API in movie mode
+- `CmnFnWrapper::GetShutterspeedRange` `0x2d3049` reads `vtable[0x60](0x15b)` and branches on
+  `CmnFnWrapper::isMovieState` → the CmnFn shutter API is movie-aware (S).
+- No direct `bl` caller of `SetNextFunctionValue` / `SetPreviousFunctionValue` and no importing library were found:
+  they are reached through a function table (dial / custom-key dispatch). Verdict unchanged: nearest-stock auto shutter
+  **POSSIBLE, Medium**; first step is a step-only test mod on the UI thread.

@@ -14,6 +14,12 @@
 | U10 | EVF / HDMI-info planes: same plane as LCD or separate? | Red frame on EVF / HDMI | Look during T1 (EVF), HDMI later |
 | U11 | Movie 50/60 Hz anti-flicker: any movie-side setting? | Shutter presets | Static: trace `SET_FLICKER_MODE[%d]` in av-cam |
 
+## Round 2 status (2026-12-13)
+- U5: narrowed. RTOS copy is a heap encoder-channel object (no fixed address); Linux backup-read path found, id not found. Open.
+- U6: narrowed. Receiver = VPH panel-output mailbox `0x8f013a`; payload is a preset register write to the display device. Custom tables need an unknown chip register map → blocked by rules for now.
+- U8: API is movie-aware (`GetShutterspeedRange` checks `isMovieState`). Thread/test still open.
+- U9: direct hooks found for WB, ISO, iris, shutter; battery/timer/audio/format have none.
+
 Things that are **not** uncertain any more (settled in this audit): per-mode independence of the encoder rows (unique-key
 table), level/CPB headroom, the v7h power-cycle in both directions, `isMovieRecording` argument use, monitor/movie sharing
 of the CamCore 3D LUT, and that Sony's monitor LUT command carries only a preset index.
