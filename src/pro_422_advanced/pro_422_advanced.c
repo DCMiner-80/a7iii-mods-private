@@ -15,7 +15,7 @@
  *   - Never writes 0x6433ccac, 0x635d6106, 0x63957d66, 0x63957fe2, 0x63957624, 0x63689922 (checked by the generator).
  *   - Option changes while ON (cfg reason 2) are refused while Sony reports movie recording
  *     (WrapperSettingUtil::isMovieRecording, fingerprint-checked; a failed query counts as recording).
- *   - v7h going stock -> target logs p4a_cycle: power switch OFF 5 s -> ON is needed for the RTOS I-cache.
+ *   - v7h changing either way logs p4a_cycle (1 = now on, 0 = now off): power switch OFF 5 s -> ON is needed.
  * Log: /tmp_bt/mods/pro_422_advanced.log.
  */
 #include <stdint.h>
@@ -191,7 +191,8 @@ static int apply(int on)
     for (int m = 0; m < P4A_N_MODES; m++) opts |= (uint32_t)(opt[m] & 0xfu) << (4 * m);
     log_line(on ? "p4a_on" : "p4a_off", ((uint32_t)written << 24) | (mask << 16) | (opts & 0xffffu));
     log_line("p4a_opts", opts);
-    if (!v7h_was && v7h_will) log_line("p4a_cycle", 1);    /* user must switch OFF 5 s -> ON */
+    /* v7h has 2 RTOS .text patches: both directions need power switch OFF 5 s -> ON (I-cache). 1 = on, 0 = off */
+    if (v7h_was != v7h_will) log_line("p4a_cycle", (uint32_t)v7h_will);
     return 0;
 }
 

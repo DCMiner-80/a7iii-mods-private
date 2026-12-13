@@ -1,0 +1,36 @@
+# Cinema Update — Firmware Research Progress (checkpoint)
+
+Last update: 2026-12-13. Branch `cinema-update` (not pushed, not merged).
+
+## Coverage
+| Area | Status | Where |
+|---|---|---|
+| Firmware extraction & inventory (447 ELF) | done | INVENTORY §1–2 |
+| Recording state (`isMovieRecording` → `isInhOn` → model dispatch) | done (thread safety open) | AUDIT §1 |
+| Sony HUD widgets & models | listed; numeric getters not traced | AUDIT §3, `act_icons.txt`, `model_registry.txt` |
+| Encoder mode table (148 records, unique-key lookup `0x639f1eb6`) | done | AUDIT §2 |
+| v7h power-cycle both ways | done, code fixed | CODE_AUDIT |
+| Shutter step/read API | done | AUDIT §4 |
+| Anti-flicker | strings only | AUDIT §4, U11 |
+| CamCore 3D LUT MOV/MON | done (static + a6400 E0505) | AUDIT §5 |
+| VDF monitor LUT → channel 8 `{B0 35 idx}` | done up to the queue; receiver unknown | AUDIT §5, U6 |
+| Live-view pixel buffer | not found | U7 |
+| Upstream cross-check | prism-research E0505 + code search; ZVE10-Plugin bridge | INVENTORY §5 |
+
+## Changes made in this audit
+- `src/pro_422_advanced/pro_422_advanced.c:195` — power-cycle warning for v7h in both directions (+ header comment).
+- `src/pro_422_advanced/test_pro_422_advanced_unicorn.py` — test 18.
+- Rebuilt `components/experimental/Pro422Advanced.mod` (6220 B, `39aac775…`) and the experimental pack
+  (`MLV2.TAR` `58350bc2…`, `libJit.so` `5f976dda…`). Production `MLV2.TAR` `128439d9…`, `libJit.so` `9275ed72…`,
+  `manifest.json` `b6457641…` unchanged.
+
+## Tests run (re_venv)
+Pro 422 Advanced 18/18, Cinema HUD 23/23, shutter 6/6, LUT 17/17, Pro422Bitrate 12/12, Sixk2430 10/10, experimental
+launcher `--check` OK (no camera attached). Known pre-existing failures not touched: `movie_nr` test (mod removed earlier),
+`test_sd_boot_qemu.py`.
+
+## Next research steps (in order)
+1. U5 encoder-setup object owner (unlocks HUD fps/format).
+2. U9 widget-setter hooks for HUD values (UI thread).
+3. U6 channel-8 receiver (decides custom LUT feasibility).
+4. U8 shutter step test mod.

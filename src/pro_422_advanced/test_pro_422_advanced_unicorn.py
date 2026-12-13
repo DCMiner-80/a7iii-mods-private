@@ -354,6 +354,16 @@ class T(unittest.TestCase):
         c.cfg(2)
         self.assertEqual(sum(1 for l in c.log if l.startswith("p4a_cycle")), 1)
 
+    def test_18_cycle_logged_when_v7h_turns_off(self):
+        # v7h holds 2 RTOS .text patches: turning it off also needs the power-switch cycle (audit 2026-12-13)
+        c = Cam()
+        c.on()
+        c.log.clear()
+        self.assertEqual(c.off(), 0)
+        self.assertEqual(bytes(c.img), STOCK_IMG)
+        cyc = [l for l in c.log if l.startswith("p4a_cycle")]
+        self.assertEqual(len(cyc), 1)
+
     def test_17_idempotent_on(self):
         c = Cam()
         c.on()
