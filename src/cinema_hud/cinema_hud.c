@@ -5,6 +5,9 @@
  *   - Recording red frame (thin / medium / thick, optional blink) while the camera reports MOVIE RECORDING.
  *   - Framing guides (2.39, 2.35, 4:3 | 1:1, 4:5, 9:16), rule of thirds, centre cross.
  *   - Status line: REC mm:ss / STBY, Pro 422 state + caps read from the live encoder table, Film Sims 3D on.
+ *     "On + mode" also shows the Record Setting (e.g. "4K 24p 100M") read from Sony's settings store through
+ *     libbackup Backup_read (ids camera-confirmed 2026-12-16, NTSC; see cinema_settings.h), and then the Pro 422
+ *     tag only for that mode. Read at most once a second, in standby only, never while Sony shows a menu.
  *
  * Recording state = Sony's own WrapperSettingUtil::isMovieRecording (viewUnified2.so +0x2eddb3), which asks model
  * "@M096" for inhibit factor 0x16 bit 3 and returns 1 when the query fails (fails VISIBLE). Called from the
@@ -13,12 +16,14 @@
  * No hooks, so it runs next to Recipe Lab / Film Sims 3D (which share EventManager::push).
  *
  * Unknowns, all checked by the camera test guide (docs/CINEMA_UPDATE_CAMERA_TEST_GUIDE.md):
- *   thread safety of the model query, the image-area calibration (cinema_geom.h), the menu heuristic below.
+ *   thread safety of the model query and of Backup_read from the keeper thread (a raw clone that shares the
+ *   loader thread's TLS), the image-area calibration (cinema_geom.h), the menu heuristic below, PAL labels.
  */
 #include <stdint.h>
 #include "../cinema_common/cinema_sys.h"
 #include "../cinema_common/cinema_geom.h"
 #include "../cinema_common/cinema_draw.h"
+#include "../cinema_common/cinema_settings.h"
 
 #define HUD_LOG    "/tmp_bt/mods/cinema_hud.log"
 #define HUD_MAGIC  0x48554431u   /* "HUD1" */
@@ -56,7 +61,13 @@ struct hud_state {
     uint32_t last_q_ms, last_scan_ms;
     hud_desc_t drawn;       /* what is on the plane now (for exact erase) */
     uint32_t q_ok;          /* 1 = isMovieRecording holds the 4.04 bytes; 0 = never called */
+    uint32_t bk_base;       /* libbackup.so base once checked and usable (0 = mode info unavailable) */
+    uint32_t bk_state;      /* 0 = not checked, 1 = usable, 2 = refused (bytes / size / failures) */
+    uint32_t bk_fail;       /* consecutive failed reads */
+    uint32_t last_mode_ms;
+    uint8_t  m_fps, m_fmt, m_br, m_pad;   /* last values read (CSET_UNKNOWN = unknown) */
 };
+_Static_assert(sizeof(struct hud_state) + STATE_OFF <= 16 + 256, "hud_state must fit the BSS");
 #define S ((volatile struct hud_state *)(__smod_bss + STATE_OFF))
 #define CFG(i) (__smod_bss[(i)])
 
@@ -133,10 +144,25 @@ static void build_status(volatile struct hud_state *s, uint32_t now, char *t, in
         n = put_s(t, n, max, ":");
         n = put_u2(t, n, max, sec % 60u);
     } else n = put_s(t, n, max, "STBY");
-    n = put_s(t, n, max, "  FPS --");           /* capture rate source not traced yet: never guessed */
+    int mode = -2;                                /* -2 = mode info not shown */
+    if (CFG(CFG_STATUS) == 2u) {
+        const char *f = s->bk_state == 1u ? cset_format_label(s->m_fmt) : (const char *)0;
+        const char *r = s->bk_state == 1u ? cset_fps_label(s->m_fps) : (const char *)0;
+        const char *b = s->bk_state == 1u ? cset_bitrate_label(s->m_br) : (const char *)0;
+        n = put_s(t, n, max, "  ");
+        n = put_s(t, n, max, f ? f : "--");
+        n = put_s(t, n, max, " ");
+        n = put_s(t, n, max, r ? r : "--");
+        if (b) { n = put_s(t, n, max, " "); n = put_s(t, n, max, b); }
+        mode = (f && r) ? cset_p422_index(s->m_fmt, s->m_fps) : -1;
+    } else n = put_s(t, n, max, "  FPS --");      /* Status Line "On": no settings read */
     int any = 0, bad = 0;
     for (int i = 0; i < 6; i++) { int r = p422_row(s->enc_ro, i); any |= r == 1; bad |= r < 0; }
-    if (bad) n = put_s(t, n, max, "  P422 ?");
+    if (mode >= 0) {                              /* known mode: tag only that mode's row */
+        int r = p422_row(s->enc_ro, mode);
+        if (r < 0) n = put_s(t, n, max, "  P422 ?");
+        else if (r == 1) { n = put_s(t, n, max, "  P422 "); n = put_u(t, n, max, p422_mbps(s->enc_ro, mode)); }
+    } else if (bad) n = put_s(t, n, max, "  P422 ?");
     else if (any) {
         n = put_s(t, n, max, "  P422");
         if (p422_row(s->enc_ro, 0) == 1) { n = put_s(t, n, max, " 4K"); n = put_u(t, n, max, p422_mbps(s->enc_ro, 0)); }
@@ -293,6 +319,25 @@ __attribute__((used)) void hud_step(uint32_t now)
     if (busy != (int)s->busy) { s->busy = (uint32_t)busy; cs_log(HUD_LOG, "hud_busy", (uint32_t)busy); }
     if (busy) { desc_zero(&s->drawn); return; }
 
+    /* 3b. Record Setting (Status Line "On + mode"): 1 Hz, standby only (it cannot change while recording). */
+    if (CFG(CFG_STATUS) == 2u && s->bk_state == 1u && !s->rec &&
+        (!s->last_mode_ms || now - s->last_mode_ms >= 1000u)) {
+        s->last_mode_ms = now ? now : 1u;
+        uint32_t f = cset_read_u8(s->bk_base, CSET_ID_FORMAT);
+        uint32_t r = cset_read_u8(s->bk_base, CSET_ID_FPS);
+        uint32_t b = cset_read_u8(s->bk_base, CSET_ID_BITRATE);
+        if (f == CSET_UNKNOWN || r == CSET_UNKNOWN || b == CSET_UNKNOWN) {
+            if (++s->bk_fail >= 3u) {               /* stop asking; shown as "-- --" from now on */
+                s->bk_state = 2u;
+                cs_log(HUD_LOG, "hud_bk_off", s->bk_fail);
+            }
+        } else s->bk_fail = 0u;
+        uint32_t packed = (f << 16) | (r << 8) | b;
+        if (packed != (((uint32_t)s->m_fmt << 16) | ((uint32_t)s->m_fps << 8) | s->m_br))
+            cs_log(HUD_LOG, "hud_mode", packed);
+        s->m_fmt = (uint8_t)f; s->m_fps = (uint8_t)r; s->m_br = (uint8_t)b;
+    }
+
     /* 4. Wanted picture. */
     hud_desc_t want;
     want.frame_t = 0u;
@@ -354,6 +399,22 @@ static void erase_all(volatile struct hud_state *s)
     desc_zero(&s->drawn);
 }
 
+/* libbackup check, run from on()/cfg() (Sony's calling thread), only once "On + mode" is chosen. */
+static void bk_check(volatile struct hud_state *s)
+{
+    if (s->bk_state || CFG(CFG_STATUS) != 2u) return;
+    uint32_t base = cset_libbackup();
+    uint32_t why = base ? 0u : 1u;
+    if (base) {
+        cset_dsize_fn ds = (cset_dsize_fn)(uintptr_t)(base + CSET_OFF_DSIZE + 1u);
+        if (ds(CSET_ID_FORMAT) != 1 || ds(CSET_ID_FPS) != 1 || ds(CSET_ID_BITRATE) != 1) why = 2u;
+    }
+    s->bk_base = why ? 0u : base;
+    s->bk_state = why ? 2u : 1u;
+    s->m_fmt = s->m_fps = s->m_br = CSET_UNKNOWN;
+    cs_log(HUD_LOG, "hud_bk", why);
+}
+
 __attribute__((used)) void hud_life(int on)
 {
     volatile struct hud_state *s = S;
@@ -374,10 +435,13 @@ __attribute__((used)) void hud_life(int on)
         s->q_ok = isrec_fingerprint_ok();
         cs_log(HUD_LOG, "hud_qfp", s->q_ok);
     }
+    if (s->bk_state == 2u && s->bk_base) s->bk_state = 1u;   /* read failures last only one ON period */
+    s->bk_fail = 0u;
+    bk_check(s);
     if (!s->enc_ro) s->enc_ro = cs_map_pa(ENC_PAGE_PA, 0x1000u, 1);
     if (!s->fs_ro) s->fs_ro = cs_map_pa(FS_SHM_PA, 0x1000u, 1);
     s->rec = 0u;
-    s->last_q_ms = s->last_scan_ms = 0u;
+    s->last_q_ms = s->last_scan_ms = s->last_mode_ms = 0u;
     s->on = 1u;
     __sync_synchronize();
     cs_log(HUD_LOG, "hud_on", ((uint32_t)CFG(CFG_FRAME) << 28) | ((uint32_t)CFG(CFG_BLINK) << 24) |
@@ -395,9 +459,11 @@ __attribute__((used)) void hud_life(int on)
     cs_log(HUD_LOG, "hud_keeper", (uint32_t)tid);
 }
 
-/* Option changed while ON (reason 2): the keeper reads the option bytes every step, so only log it. */
+/* Option changed while ON (reason 2): the keeper reads the option bytes every step; "On + mode" chosen now
+ * runs the one-time libbackup check here (Sony's calling thread). Otherwise it only logs. */
 __attribute__((used)) void hud_cfg(int reason)
 {
+    bk_check(S);
     cs_log(HUD_LOG, "hud_cfg", ((uint32_t)reason << 16) | ((uint32_t)CFG(CFG_FRAME) << 12) |
                                ((uint32_t)CFG(CFG_CINE) << 8) | ((uint32_t)CFG(CFG_SOCIAL) << 4) | CFG(CFG_RECQ));
 }

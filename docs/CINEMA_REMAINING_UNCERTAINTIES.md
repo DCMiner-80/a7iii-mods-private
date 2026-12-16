@@ -15,7 +15,10 @@
 | U11 | Movie 50/60 Hz anti-flicker: any movie-side setting? | Shutter presets | Static: trace `SET_FLICKER_MODE[%d]` in av-cam |
 
 ## Round 2 status (2026-12-13)
-- U5: narrowed. RTOS copy is a heap encoder-channel object (no fixed address); Linux backup-read path found, id not found. Open.
+- U5: **resolved for the HUD (2026-12-16).** `research/tenbit/bkset_probe` (read-only libbackup scan, camera run) found
+  `0x01070c9a` = movie frame rate (0 60P, 2 30P, 3 24P, 4 120P), `0x01070c9c` = format (1 HD, 6 4K), `0x01070c9e` =
+  bitrate class (0a 50M, 0e 100M). The HUD reads them ("Status Line: On + mode"). Still open: PAL values, S&Q capture
+  rate, and whether Backup_read is safe from the HUD keeper thread (tested with T1).
 - U6: narrowed. Receiver = VPH panel-output mailbox `0x8f013a`; payload is a preset register write to the display device. Custom tables need an unknown chip register map → blocked by rules for now.
 - U8: API is movie-aware (`GetShutterspeedRange` checks `isMovieState`). Thread/test still open.
 - U9: direct hooks found for WB, ISO, iris, shutter; battery/timer/audio/format have none.

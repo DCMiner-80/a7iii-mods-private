@@ -41,6 +41,14 @@ STOCK_AVC = bytes([0x64, 0x33, 0x01, 0x00, 0x05, 0x07])
 P422_AVC = bytes([0x7a, 0x33, 0x02, 0x01, 0x04, 0x06])
 BR_200, BR_194, BR_STOCK = 0x2faf08, 0x2e40d1, 0x172068
 
+# libbackup.so 4.04 (real bytes of Backup_get_datasize / Backup_read, sha256 b6420f8f...), fake settings store.
+LIBB = 0x53000000
+LIBBACKUP = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_extracted_404/usr/lib/libbackup.so")
+B_DSIZE, B_READ = LIBB + 0x1174, LIBB + 0x1204
+ID_FPS, ID_FMT, ID_BR = 0x01070c9a, 0x01070c9c, 0x01070c9e
+MODE_HD24 = {ID_FMT: 1, ID_FPS: 3, ID_BR: 0x0a}
+MODE_4K24 = {ID_FMT: 6, ID_FPS: 3, ID_BR: 0x0e}
+
 
 def guide_rect(gid):
     """Python twin of cg_guide_rect (cinema_geom.h)."""
@@ -54,7 +62,7 @@ def guide_rect(gid):
 
 
 class Cam:
-    def __init__(self, cfg=None, fingerprint=True):
+    def __init__(self, cfg=None, fingerprint=True, libbackup=True, bk_bytes_ok=True):
         raw = MOD.read_bytes()
         (self.magic, ver, self.flags, name, csz, fnv, self.bss_size, self.on_off, self.off_off,
          self.nh) = struct.unpack_from("<III32sIIIIII", raw, 0)
@@ -92,6 +100,15 @@ class Cam:
         uc.mem_map(ENC_VA, 0x1000)
         uc.mem_map(FS_VA, 0x1000)
         uc.mem_map(LIVE_VU + 0x2ed000, 0x2000)
+        self.libbackup = libbackup
+        uc.mem_map(LIBB, 0x2000)
+        lb = bytearray(LIBBACKUP.read_bytes()[:0x1dfc])
+        if not bk_bytes_ok:
+            lb[0x1204 + 20] ^= 0xff
+        uc.mem_write(LIBB, bytes(lb))
+        self.store = dict(MODE_HD24)
+        self.bk_calls = []          # (fn, id)
+        self.bk_fail = False
         uc.mem_write(MOD_BASE, bytes(code))
         uc.mem_write(ISREC, ISREC_FP if fingerprint else b"\x70\x47" * 8)
         uc.mem_write(LR_SENT & ~0xfff, b"\0")
@@ -111,6 +128,7 @@ class Cam:
         self.now_ms = 0
         uc.hook_add(UC_HOOK_INTR, self._svc)
         uc.hook_add(UC_HOOK_CODE, self._code, begin=ISREC, end=ISREC + 1)
+        uc.hook_add(UC_HOOK_CODE, self._bk, begin=LIBB, end=LIBB + 0x1fff)
         uc.hook_add(UC_HOOK_MEM_WRITE, self._wr)
 
     # ---- submenu table ----
@@ -162,12 +180,33 @@ class Cam:
         uc.reg_write(UC_ARM_REG_R0, self.rec)
         uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))   # return without running Sony code
 
+    def _bk(self, uc, addr, size, ud):
+        rid = uc.reg_read(UC_ARM_REG_R0)
+        if addr == B_DSIZE:
+            self.bk_calls.append(("dsize", rid))
+            ret = 1 if rid in self.store else -1
+        elif addr == B_READ:
+            self.bk_calls.append(("read", rid))
+            if self.bk_fail or rid not in self.store:
+                ret = -1
+            else:
+                uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([self.store[rid]]))
+                ret = 1
+        else:
+            raise AssertionError("ran libbackup code at +%#x" % (addr - LIBB))
+        uc.reg_write(UC_ARM_REG_R0, ret & 0xffffffff)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
     def _maps(self):
         lines = ["00008000-00100000 r-xp 00000000 1f:00 1 /usr/bin/im.elf",
                  "40000000-40096000 rw-s 22a80000 00:05 2 /dev/stream"]
         if self.maps_plane:
             lines.append("4a000000-4a096000 rw-s %08x 00:05 3 /dev/mem" % self.maps_plane)
         lines.append("4b000000-4b096000 r--s fe500000 00:05 3 /dev/mem")   # read-only: never chosen
+        lines.append("4c000000-4c002000 r-xp 00000000 1f:00 9 /usr/lib/libbackup.so.bak")   # wrong name: ignored
+        if self.libbackup:
+            lines.append("%08x-%08x r-xp 00000000 1f:00 7 /usr/lib/libbackup.so" % (LIBB, LIBB + 0x2000))
+            lines.append("%08x-%08x rw-p 00001dfc 1f:00 7 /usr/lib/libbackup.so" % (LIBB + 0x9000, LIBB + 0xa000))
         return ("\n".join(lines) + "\n").encode()
 
     def _svc(self, uc, intno, ud):
@@ -249,6 +288,15 @@ class Cam:
     def fill_plane(self, value, va=OSD_VA):
         self.uc.mem_write(va, struct.pack("<H", value) * (W * H))
 
+    def status_text(self):
+        """The status text the HUD drew last (struct hud_state.drawn.text in BSS)."""
+        raw = bytes(self.uc.mem_read(self.bss + 16, 256))
+        for key in (b"REC ", b"STBY"):
+            k = raw.find(key)
+            if k >= 0:
+                return raw[k:raw.index(b"\0", k)].decode()
+        return None
+
     def count(self, colour, va=OSD_VA):
         p = self.plane(va)
         c = struct.pack("<H", colour)
@@ -259,7 +307,7 @@ CFG = dict(FRAME=0, BLINK=1, CINE=2, SOCIAL=3, THIRDS=4, CROSS=5, STATUS=6, RECQ
 
 
 def cfg(**kw):
-    c = [2, 0, 0, 0, 0, 0, 1, 1]
+    c = [2, 0, 0, 0, 0, 0, 1, 1]          # Status Line "On" (no settings read) unless STATUS=2 is given
     for k, v in kw.items():
         c[CFG[k]] = v
     return c
@@ -281,7 +329,8 @@ class T(unittest.TestCase):
                                                  "Rule of Thirds", "Center Cross", "Status Line", "Rec Detect"])
         self.assertEqual(items[2][2], ["Off", "2.39:1", "2.35:1", "4:3"])
         self.assertEqual(items[3][2], ["Off", "1:1", "4:5", "9:16"])
-        self.assertEqual([i[1] for i in items], [2, 0, 0, 0, 0, 0, 1, 1])
+        self.assertEqual([i[1] for i in items], [2, 0, 0, 0, 0, 0, 2, 1])
+        self.assertEqual(items[6][2], ["Off", "On", "On + mode"])
         for _, _, opts in items:
             self.assertTrue(2 <= len(opts) <= 6)
 
@@ -404,7 +453,7 @@ class T(unittest.TestCase):
         self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "turning options off erases them")
 
     def test_11_status_pro422_fs3d(self):
-        c = Cam()
+        c = Cam(cfg())
         c.enc_p422()
         c.fs_page(True)
         c.on()
@@ -420,7 +469,7 @@ class T(unittest.TestCase):
         self.assertGreater(c.count(RED), 640 * 480 - 632 * 472, "red frame + red REC text")
 
     def test_12_status_unknown_firmware_and_stock(self):
-        c = Cam()
+        c = Cam(cfg())
         c.uc.mem_write(ENC_VA + AVC[0], b"\x11" * 6)
         c.on()
         c.step(0)
@@ -428,7 +477,7 @@ class T(unittest.TestCase):
         while c.px(6 + w, 41) == BOXBG:
             w += 1
         self.assertEqual(w, len("STBY  FPS --  P422 ?") * 6 + 6)
-        c2 = Cam()
+        c2 = Cam(cfg())
         c2.on()
         c2.step(0)
         w = 0
@@ -552,6 +601,136 @@ class T(unittest.TestCase):
         c.on()
         self.assertIn("hud_qfp 00000001", c.log)
 
+    # ---- Record Setting from Sony's settings store (Status Line "On + mode") ----
+    def test_24_mode_hd24_shown(self):
+        c = Cam(cfg(STATUS=2))
+        c.on()
+        self.assertIn("hud_bk 00000000", c.log)
+        self.assertEqual(sorted(c.bk_calls), sorted([("dsize", ID_FMT), ("dsize", ID_FPS), ("dsize", ID_BR)]))
+        c.step(1000)
+        self.assertEqual(c.status_text(), "STBY  HD 24p 50M")
+        self.assertIn("hud_mode 0001030a", c.log)
+        self.assertFalse(c.bad_writes)
+
+    def test_25_all_six_modes(self):
+        cases = [({ID_FMT: 6, ID_FPS: 3, ID_BR: 0x0e}, "4K 24p 100M"), ({ID_FMT: 6, ID_FPS: 2, ID_BR: 0x0e}, "4K 30p 100M"),
+                 ({ID_FMT: 1, ID_FPS: 3, ID_BR: 0x0a}, "HD 24p 50M"), ({ID_FMT: 1, ID_FPS: 2, ID_BR: 0x0a}, "HD 30p 50M"),
+                 ({ID_FMT: 1, ID_FPS: 0, ID_BR: 0x0a}, "HD 60p 50M"), ({ID_FMT: 1, ID_FPS: 4, ID_BR: 0x0e}, "HD 120p 100M")]
+        for store, want in cases:
+            c = Cam(cfg(STATUS=2))
+            c.store = dict(store)
+            c.on()
+            c.step(1000)
+            self.assertEqual(c.status_text(), "STBY  " + want)
+
+    def test_26_unknown_values_never_guessed(self):
+        c = Cam(cfg(STATUS=2))
+        c.store = {ID_FMT: 2, ID_FPS: 5, ID_BR: 0x33}
+        c.on()
+        c.step(1000)
+        self.assertEqual(c.status_text(), "STBY  -- --")
+
+    def test_27_p422_tag_only_for_current_mode(self):
+        c = Cam(cfg(STATUS=2))
+        c.store = dict(MODE_4K24)
+        c.enc_p422()
+        c.on()
+        c.step(1000)
+        self.assertEqual(c.status_text(), "STBY  4K 24p 100M  P422 200")
+        c.enc_stock()
+        c.step(2000)
+        self.assertEqual(c.status_text(), "STBY  4K 24p 100M")
+        c.uc.mem_write(ENC_VA + AVC[0], b"\x11" * 6)       # this mode's row unreadable
+        c.step(3000)
+        self.assertEqual(c.status_text(), "STBY  4K 24p 100M  P422 ?")
+
+    def test_28_reads_rate_limited_standby_only(self):
+        c = Cam(cfg(STATUS=2))
+        c.on()
+        for t in range(50, 3050, 50):
+            c.step(t)
+        reads = [x for x in c.bk_calls if x[0] == "read"]
+        self.assertEqual(len(reads), 3 * 3, "3 ids once a second")
+        c.rec = 1
+        c.bk_calls.clear()
+        for t in range(3050, 6050, 50):
+            c.step(t)
+        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [], "no reads while recording")
+        self.assertTrue(c.status_text().startswith("REC 00:0"))
+        self.assertTrue(c.status_text().endswith("HD 24p 50M"), "last value kept while recording")
+
+    def test_29_no_reads_while_menu_shown_or_no_plane(self):
+        c = Cam(cfg(STATUS=2))
+        c.on()
+        c.fill_plane(0x123f)          # opaque Sony menu
+        for t in range(0, 3000, 50):
+            c.step(t)
+        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [])
+        c2 = Cam(cfg(STATUS=2))
+        c2.maps_plane = 0
+        c2.on()
+        for t in range(0, 3000, 50):
+            c2.step(t)
+        self.assertEqual([x for x in c2.bk_calls if x[0] == "read"], [])
+
+    def test_30_status_on_never_touches_libbackup(self):
+        c = Cam(cfg(STATUS=1))
+        c.on()
+        for t in range(0, 3000, 50):
+            c.step(t)
+        self.assertEqual(c.bk_calls, [])
+        self.assertEqual(c.status_text(), "STBY  FPS --")
+
+    def test_31_refused_when_bytes_differ_or_missing(self):
+        for kw in (dict(bk_bytes_ok=False), dict(libbackup=False)):
+            c = Cam(cfg(STATUS=2), **kw)
+            c.on()
+            c.step(1000)
+            self.assertEqual(c.bk_calls, [], kw)
+            self.assertIn("hud_bk 00000001", c.log)
+            self.assertEqual(c.status_text(), "STBY  -- --")
+
+    def test_32_refused_when_size_not_one(self):
+        c = Cam(cfg(STATUS=2))
+        del c.store[ID_BR]
+        c.on()
+        c.step(1000)
+        self.assertIn("hud_bk 00000002", c.log)
+        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [])
+
+    def test_33_three_failed_reads_stop_asking(self):
+        c = Cam(cfg(STATUS=2))
+        c.on()
+        c.bk_fail = True
+        for t in range(1000, 8000, 50):
+            c.step(t)
+        reads = [x for x in c.bk_calls if x[0] == "read"]
+        self.assertEqual(len(reads), 9, "3 attempts x 3 ids, then stop")
+        self.assertIn("hud_bk_off 00000003", c.log)
+        self.assertEqual(c.status_text(), "STBY  -- --")
+
+    def test_34_switching_to_mode_while_on_checks_once(self):
+        c = Cam(cfg(STATUS=1))
+        c.on()
+        self.assertEqual(c.bk_calls, [])
+        c.set_cfg(cfg(STATUS=2))
+        c.call(SYMS["symbols"]["hud_cfg"], 2)
+        c.call(SYMS["symbols"]["hud_cfg"], 2)
+        self.assertEqual(len([x for x in c.bk_calls if x[0] == "dsize"]), 3, "checked once")
+        c.step(1000)
+        self.assertEqual(c.status_text(), "STBY  HD 24p 50M")
+
+    def test_35_setting_change_followed(self):
+        c = Cam(cfg(STATUS=2))
+        c.on()
+        c.step(1000)
+        c.store = dict(MODE_4K24)
+        c.step(1500)
+        self.assertEqual(c.status_text(), "STBY  HD 24p 50M", "not re-read within a second")
+        c.step(2000)
+        self.assertEqual(c.status_text(), "STBY  4K 24p 100M")
+        self.assertIn("hud_mode 0006030e", c.log)
+
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2 if "-v" in sys.argv else 1, argv=[sys.argv[0]])
+    unittest.main(verbosity=2)

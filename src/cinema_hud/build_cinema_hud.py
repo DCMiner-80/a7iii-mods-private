@@ -32,7 +32,7 @@ SUBMENU = [
     "Social Guide:0:Off|1:1|4:5|9:16",
     "Rule of Thirds:0:Off|On",
     "Center Cross:0:Off|On",
-    "Status Line:1:Off|On",
+    "Status Line:2:Off|On|On + mode",
     "Rec Detect:1:Off|Sony query",
 ]
 EXPORTS = ["hud_life", "hud_cfg", "hud_step", "hud_vu_api", "__smod_bss"]

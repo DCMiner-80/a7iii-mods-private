@@ -26,8 +26,13 @@ Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced 
 ## 1. Cinema HUD — standby soak (thread safety of the recording query)
 
 1. MODS → Cinema HUD → open its submenu. Check the 8 rows: Red Frame, Frame Blink, Cine Guide, Social Guide,
-   Rule of Thirds, Center Cross, Status Line, Rec Detect. Set **Status Line On**, others default. Back, turn it **ON**.
-2. Leave MENU, dial on Movie, 4K 24p. Expect a small status line `STBY  FPS --  P422 …` and no red frame.
+   Rule of Thirds, Center Cross, Status Line, Rec Detect. Status Line has 3 choices: Off, On, **On + mode** (default).
+   Leave it on **On + mode**, others default. Back, turn it **ON**.
+2. Leave MENU, dial on Movie, 4K 24p 100M. Expect a small status line `STBY  4K 24p 100M` (plus `P422 …` if Pro 422
+   is on for 4K 24p) and no red frame. `-- --` means the settings read was refused: send `cinema_hud.log` (`hud_bk`).
+2b. Change Record Setting to HD 30p, HD 60p, HD 120p, 4K 30p (leave the menu each time). Within about 1 s the line
+   must show `HD 30p 50M`, `HD 60p 50M`, `HD 120p 100M`, `4K 30p 100M`. NTSC only: in PAL the labels are not verified.
+   If anything freezes here, set Status Line to **On** (no settings reads) and report.
 3. Leave the camera in standby **5 minutes**, touching nothing. Any freeze, reboot or error → stop, pull battery, report.
 
 ## 2. Red frame

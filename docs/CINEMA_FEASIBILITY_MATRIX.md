@@ -32,10 +32,10 @@ Evidence: S static, Src source/upstream, E emulator, P physical (already on reco
 | True 10-bit sensor data | NOT POSSIBLE | High | S (ISP 8-bit) | — | No |
 | **HUD** — timer | POSSIBLE | Medium | S | implemented | with T1 |
 | HUD — standby | POSSIBLE | Medium | S | implemented | with T1 |
-| HUD — actual FPS | POSSIBLE | Medium | S | shows `--` | No |
-| HUD — format | POSSIBLE | Medium | S | not implemented | No |
+| HUD — actual FPS | VERY POSSIBLE | Medium | S, E, P (ids) | implemented: Record Setting fps from settings id `0x01070c9a` (camera-confirmed 2026-12-16, NTSC); display not camera-tested | with T1 |
+| HUD — format | VERY POSSIBLE | Medium | S, E, P (ids) | implemented: settings ids `0x01070c9c` (format) + `0x01070c9e` (bitrate class), camera-confirmed 2026-12-16; keeper-thread read tested with T1 | with T1 |
 | HUD — mod indicators | VERY POSSIBLE | High | E | implemented | with T1 |
-| HUD — bitrate cap | VERY POSSIBLE | High | S, E | implemented (3 modes labelled) | with T1 |
+| HUD — bitrate cap | VERY POSSIBLE | High | S, E | implemented: all 6 modes, the current mode's cap when "On + mode" knows the mode | with T1 |
 | HUD — remaining time | POSSIBLE | Low | S | no | No |
 | HUD — battery % | POSSIBLE | Low | S | no | No |
 | HUD — temperature | POSSIBLE | Low | S | no | No |

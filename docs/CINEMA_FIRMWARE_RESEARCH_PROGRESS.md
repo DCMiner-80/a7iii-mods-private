@@ -36,7 +36,8 @@ U5, U6, U8, U9 narrowed; see FEASIBILITY_AUDIT §6. No code changes, no camera r
 1. U5: **probe built** (2026-12-14): `research/tenbit/bkset_probe/` scans setting ids `0x01070000..0x01071bff` via
    libbackup `Backup_get_datasize`/`Backup_read` (read-only, canary + 2.5 s budget, 12 Unicorn tests). **Camera-confirmed 2026-12-16**: `0x01070c9a` = movie frame rate (RecFrameRate enum: 0 60P, 2 30P, 3 24P, 4 120P),
    `0x01070c9c` = file format (1 HD, 6 4K), `0x01070c9e` = bitrate class (0a 50M, 0e 100M). Backup_read from the libJit
-   loader thread works (7168 ids in ~0.2 s). Full table: `research/tenbit/bkset_probe/README.md`. Next: wire into Cinema HUD.
+   loader thread works (7168 ids in ~0.2 s). Full table: `research/tenbit/bkset_probe/README.md`. **Wired into Cinema HUD** (2026-12-16): Status Line "On + mode" (new default), `src/cinema_common/cinema_settings.h`,
+   35/35 HUD tests. Not camera-tested: the display, and Backup_read from the keeper thread (T1).
 2. U9: decode the int passed to the ISO/WB/iris/shutter `UserSetProperty` setters.
 3. U6: identify the display driver IC behind VPH register `0x35` (datasheet/upstream) before any custom-LUT work.
 4. U8 shutter step test mod.

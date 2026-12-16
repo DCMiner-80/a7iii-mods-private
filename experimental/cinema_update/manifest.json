@@ -6,11 +6,11 @@
   "files": {
     "MLV2.TAR": {
       "bytes": 296960,
-      "sha256": "58350bc2ad49bb04ab8462958f8ece8badadd014b78321e9bc09ec2b09233f18"
+      "sha256": "bfb0d4c813d4be81c0dba01783cfcdc1ce5fbe35482f576210632fd668fa4b93"
     },
     "libJit.so": {
       "bytes": 17116,
-      "sha256": "5f976dda423e0fcc9309f6ea6147f8a6136af299d7c863a49b2dee01b813ba51"
+      "sha256": "040aa1e68897c033582e97d3338c705afa7a6a5816950b2ac908a02ccaf83107"
     },
     "Pro422Advanced.mod": {
       "display_name": "Pro 422 Advanced",
@@ -19,8 +19,8 @@
     },
     "CinemaHUD.mod": {
       "display_name": "Cinema HUD",
-      "bytes": 8520,
-      "sha256": "3f1577fc186f51c55854674882939b03a248dd7f0dff6adf0a184f9134d7086d"
+      "bytes": 10608,
+      "sha256": "ddabbc6fd9f0d7f519738766cda78e1664fb5d4a17c9b4e5373fb064dda8ae52"
     },
     "FilmSims3D.mod": {
       "display_name": "Film Sims 3D",

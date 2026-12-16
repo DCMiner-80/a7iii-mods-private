@@ -9,10 +9,12 @@ Excluded on purpose: auto shutter, LUT monitoring (no evidence-backed in-camera 
 ## Session 1 — HUD (read-only on the camera's state; draws on the OSD only)
 
 **T1. Recording detection + red frame** — resolves U1, U3, U10.
-- Settings: NTSC, XAVC S 4K 24p 100M, Movie dial, LCD. MODS: Cinema HUD ON, Rec Detect ON, frame Medium, blink OFF, status ON.
+- Settings: NTSC, XAVC S 4K 24p 100M, Movie dial, LCD. MODS: Cinema HUD ON, Rec Detect ON, frame Medium, blink OFF, Status Line On + mode.
   Pro 422 Advanced OFF.
 - Steps: 1) leave in standby **5 min** (watch for freezes). 2) record 10 s ×5 (start/stop). 3) open MENU, Fn, playback once
   each while in standby. 4) DISP through all screens. 5) look in the EVF during one recording. 6) turn the HUD OFF.
+- Also: switch Record Setting through 4K 24p / 4K 30p / HD 24p / HD 30p / HD 60p / HD 120p in standby; the status line
+  must follow within ~1 s (`4K 24p 100M` …). Settings ids camera-confirmed by `research/tenbit/bkset_probe` (2026-12-16).
 - Expected: `STBY` in standby; red frame + `REC 00:0x` only while recording; frame gone within ~0.3 s of stop; HUD hides
   behind menus; nothing left after OFF.
 - Failure indicators: camera freeze / reboot (→ U1 fails: switch to the widget-hook design), frame stays after stop,
