@@ -3,7 +3,7 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR f9827904…`, `libJit.so f92618a3…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
+Pack: `experimental/cinema_update/` — `MLV2.TAR 9a8ed7ab…`, `libJit.so 22aa50f6…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
 Film Sims 3D follow the movie/photo plane switch; experimental copies in `components/experimental/`).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
@@ -114,3 +114,12 @@ The USB-side probe (`research/tenbit/osdbuf_probe`) ran cleanly but saw the came
 (im.elf had the photo planes mapped, `0xfe33a000` static). Neighbour reads were safe. Cinema HUD now runs a one-shot,
 read-only diagnostic 3 s after the movie plane appears: `od_map`, `od_nz*`, `od_sh*`, `od_chg` and 40 hashes per
 area in `cinema_hud.log`. Drawing pauses about 1.3 s once.
+
+### 5c. Camera restart 2026-12-17 (pack `f9827904`): live plane-following removed (pack `9a8ed7ab`)
+
+Recipe Lab ON in movie, dial turned to photo: the camera restarted (no logs; the restart wiped them). The build
+re-scanned the planes every 500 ms in the keeper and before every draw, so it could write while im.elf was switching
+planes, the same situation the dial auto-lock was added for after the 2026-12-07 restart. Removed in both mods: the
+plane is chosen only at ON/OFF again and a dial turn still locks (the banner goes away by design). Kept: our own
+never-unmapped movie map is ignored and the camera's photo views win, so **ON in photo after a movie session** now
+draws a visible banner (old builds drew it into the hidden movie plane; new Unicorn M3 test, old builds fail it).

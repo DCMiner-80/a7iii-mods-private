@@ -556,28 +556,26 @@ def main():
     mu.mem_write(MOVIE_VA + (BY * 640 + BX) * 2, b"\x00" * (BW * 2))
     seen = run_keeper(1)
     assert mpx(BX, BY) == BORDER, "keeper redraws the banner in the movie plane"
-    # M3 (2026-12-16, camera bug): ON in movie, then the dial goes to photo. The keeper must follow within
-    #     500 ms (10 ticks) into the photo views and wipe its banner from the movie plane; a key press back in
-    #     movie draws into the movie plane again and wipes the photo banner.
-    mu.mem_write(OSD_A_VA, b"\x00" * OSD_SIZE); mu.mem_write(OSD_B_VA, b"\x00" * OSD_SIZE)
-    # As on the camera: the photo views are back AND our own /dev/mem map of the movie plane is still mapped.
-    maps_bytes = global_maps + f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n".encode()
-    log_out.clear()
-    seen = run_keeper(10)
-    assert px(OSD_A_VA, BX, BY) == BORDER and px(OSD_B_VA, BX, BY) == BORDER, "followed into the photo planes"
-    assert mpx(BX, BY) == 0 and mpx(BX + BW - 1, BY + BH - 1) == 0, "banner wiped from the movie plane it left"
-    assert "osd_follow 22a80001" in "".join(log_out).splitlines(), log_out
-    seen9 = run_keeper(9)
-    maps_bytes = movie_maps("rw-s")
-    mu.mem_write(st + 4, struct.pack("<I", 1))
-    mu.mem_write(EV_BUF, struct.pack("<II", 0, 0x15010092)); call_thumb(MOD_BASE + handler_off, 0xdeadbeef, EV_BUF, 1)
-    assert mpx(BX, BY) == BORDER, "key press after the switch back draws into the movie plane"
-    assert px(OSD_A_VA, BX, BY) == 0 and px(OSD_B_VA, BX, BY) == 0, "photo banner wiped when leaving photo"
-    print("Plane switch: movie -> photo followed by the keeper, photo -> movie on a key press: OK")
     # OFF (armed) clears it
     mu.mem_write(st + 4, struct.pack("<I", 1)); mu.mem_write(st + 32, struct.pack("<I", 0))
     call_thumb(MOD_BASE + off_off, 0)
     assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == b"\x00" * OSD_SIZE, "off() clears the movie-plane banner"
+    # M3 (camera 2026-12-16/17): after a movie session our own map of the movie plane stays listed. An ON in photo
+    #     must draw into the camera's photo views, never into the hidden movie plane; the keeper never re-scans
+    #     (a re-scan while the dial turned restarted the camera on 2026-12-17).
+    mu.mem_write(OSD_A_VA, b"\x00" * OSD_SIZE); mu.mem_write(OSD_B_VA, b"\x00" * OSD_SIZE)
+    maps_bytes = global_maps + f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n".encode()
+    mu.mem_write(st + 32, struct.pack("<I", 0)); log_out.clear()
+    call_thumb(MOD_BASE + on_off, 1)
+    assert px(OSD_A_VA, BX, BY) == BORDER and px(OSD_B_VA, BX, BY) == BORDER, "ON in photo: banner in the photo views"
+    assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == b"\x00" * OSD_SIZE, "nothing in the hidden movie plane"
+    maps_bytes = movie_maps("rw-s")                  # even if the camera switched now, the keeper keeps its target
+    run_keeper(25)
+    assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == b"\x00" * OSD_SIZE, "keeper never re-targets on its own"
+    mu.mem_write(st + 4, struct.pack("<I", 1)); mu.mem_write(st + 32, struct.pack("<I", 0))
+    maps_bytes = global_maps
+    call_thumb(MOD_BASE + off_off, 0)
+    print("ON in photo after a movie session: photo views, own movie map ignored, no keeper re-scan: OK")
     OSD_EXTRA.remove(MOVIE_VA)
     maps_bytes = global_maps
     print("Movie mode: banner in the camera's /dev/mem plane (PA 0xfe33a000), not in a read-only map: OK")
