@@ -331,3 +331,16 @@ Sony's update rate, with only every other render wiping the buffer we watch. A f
 maps; `osdnb` adds the two `0x96000` neighbours. PROT_READ `/dev/mem` maps only, unmapped before returning, 2.5 s
 budget; Unicorn 10/10 with read-only fake maps. Not run on the camera yet.
 
+
+**Live-view diagnostic result (camera 2026-12-17, `experimental/cinema_update/camera_logs/20261217_001525/`):**
+double buffering next to the plane is **ruled out**.
+- `od_map`: im.elf has exactly one OSD-sized map in movie standby, `fe33a000` (plus our own map of it); no second
+  camera plane anywhere in `/proc/self/maps`.
+- Neighbours `0xfe2a4000` / `0xfe3d0000`: 6607 / 7479 non-zero words of 9600, **0 shared** with the plane, changing
+  16 / 38 times in 40 samples: unrelated working memory, not OSD copies.
+- Plane: 2157 non-zero words; 40 samples in 867 ms (~22 ms apart); 8 distinct hashes that never repeat
+  (`AAAAAAAAABCCCCCCCCCCCCDEEEEEEEEFFFFGHHHH`): Sony redraws the single plane **in place** every ~0.2-0.3 s,
+  with single-sample in-between states (B, D, G) = a clear followed by a redraw within ~20 ms.
+- Consequence: the HUD blink is the gap between Sony's in-place clear and our redraw (~20-30 ms keeper loop).
+  Next useful measurement: which areas Sony repaints (tile map); a steady HUD needs either drawing only outside
+  those areas, or a hook on Sony's (unexported) render path.
