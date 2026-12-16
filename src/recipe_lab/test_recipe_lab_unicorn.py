@@ -523,8 +523,12 @@ def main():
     global_maps = maps_bytes
     OSD_EXTRA.append(MOVIE_VA)
     photo_before = (bytes(mu.mem_read(OSD_A_VA, OSD_SIZE)), bytes(mu.mem_read(OSD_B_VA, OSD_SIZE)))
+    # The camera's own map of the movie plane lives at its own VA (CAM_MOVIE_VA); our own map (the fake mmap
+    # returns MOVIE_VA) shows up as a second line once made, as in /proc/self/maps on the camera.
+    CAM_MOVIE_VA = 0x5a000000
     def movie_maps(perms):
-        return (f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} {perms} fe33a000 00:0f 0 /dev/mem\n"
+        own = f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n" if perms == "rw-s" else ""
+        return (own + f"{CAM_MOVIE_VA:08x}-{CAM_MOVIE_VA+OSD_SIZE:08x} {perms} fe33a000 00:0f 0 /dev/mem\n"
                 "0b9fe000-0b9ff000 rw-s f340f000 00:0f 0 /dev/mem\n"
                 "51200000-51300000 rw-s 3c000000 00:05 9 /dev/stream\n").encode()
     # M1: read-only movie map -> not used (fallback to the photo PAs, as before)
@@ -556,7 +560,8 @@ def main():
     #     500 ms (10 ticks) into the photo views and wipe its banner from the movie plane; a key press back in
     #     movie draws into the movie plane again and wipes the photo banner.
     mu.mem_write(OSD_A_VA, b"\x00" * OSD_SIZE); mu.mem_write(OSD_B_VA, b"\x00" * OSD_SIZE)
-    maps_bytes = global_maps
+    # As on the camera: the photo views are back AND our own /dev/mem map of the movie plane is still mapped.
+    maps_bytes = global_maps + f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n".encode()
     log_out.clear()
     seen = run_keeper(10)
     assert px(OSD_A_VA, BX, BY) == BORDER and px(OSD_B_VA, BX, BY) == BORDER, "followed into the photo planes"

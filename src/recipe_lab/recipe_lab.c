@@ -259,7 +259,9 @@ static void scan_osd_views(struct osd_seen *v) {
                 int is_stream = path_has(line + k, "/dev/stream");
                 int rw = line[kp] == 'r' && line[kp + 1] == 'w';
                 if (rw && hi - lo == OSD_BYTES && (is_mem || is_stream)) {
-                    if (is_mem && off >= MOVIE_OSD_PA_MIN) v->movie_pa = off;
+                    /* Not our own map: it never goes away, so it would hold us in movie mode after the
+                     * dial goes to photo (camera 2026-12-16: no banner in photo after ON in movie). */
+                    if (is_mem && off >= MOVIE_OSD_PA_MIN && !own_va_is(lo)) v->movie_pa = off;
                     if (off == OSD_A_PA) { v->a_va = lo; v->a_dev = is_stream ? DEV_STREAM : DEV_MEM; }
                     if (off == OSD_B_PA) { v->b_va = lo; v->b_dev = is_stream ? DEV_STREAM : DEV_MEM; }
                 }
@@ -281,7 +283,7 @@ static void scan_osd_views(struct osd_seen *v) {
 static void find_osd_maps(volatile struct rl_state *s, int log) {
     struct osd_seen v;
     scan_osd_views(&v);
-    if (v.movie_pa) {
+    if (v.movie_pa && !v.a_va && !v.b_va) {        /* camera photo views present = photo mode, whatever else */
         s->osd_b = 0u;
         s->osd_a = own_map(s, v.movie_pa, DEV_MEM);
         s->osd_pa = v.movie_pa;

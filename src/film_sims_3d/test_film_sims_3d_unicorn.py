@@ -542,7 +542,9 @@ def main():
     mu.mem_write(st + 4, struct.pack("<I", 0))
     call_thumb(MOD_BASE + off_off, 0)
     mu.mem_write(OSD_A_VA, photo_before[0]); mu.mem_write(OSD_B_VA, photo_before[1])
-    maps_bytes = f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n".encode()
+    own_line = f"{MOVIE_VA:08x}-{MOVIE_VA+OSD_SIZE:08x} rw-s fe33a000 00:0f 0 /dev/mem\n".encode()
+    # camera's own map at its own VA + our own map (fake mmap returns MOVIE_VA), as in /proc/self/maps
+    maps_bytes = own_line + b"5a000000-5a096000 rw-s fe33a000 00:0f 0 /dev/mem\n"
     call_thumb(MOD_BASE + on_off, 1)
     assert px(MOVIE_VA, BX, BY) == BORDER and px(MOVIE_VA, BX + BW - 1, BY + BH - 1) == BORDER, "banner in the movie plane"
     assert (bytes(mu.mem_read(OSD_A_VA, OSD_SIZE)), bytes(mu.mem_read(OSD_B_VA, OSD_SIZE))) == photo_before, \
@@ -551,7 +553,7 @@ def main():
     #     photo views and wipes the movie-plane banner; a key press back in movie draws there again.
     mu.mem_write(OSD_A_VA, b"\x00" * OSD_SIZE); mu.mem_write(OSD_B_VA, b"\x00" * OSD_SIZE)
     movie_maps = maps_bytes
-    maps_bytes = saved_maps
+    maps_bytes = saved_maps + own_line       # camera: photo views back, only our own movie-plane map left
     mu.mem_write(st + 32, struct.pack("<I", 0))
     run_keeper(10)
     assert px(OSD_A_VA, BX, BY) == BORDER and px(OSD_B_VA, BX, BY) == BORDER, "followed into the photo planes"

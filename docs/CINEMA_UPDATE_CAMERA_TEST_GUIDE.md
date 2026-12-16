@@ -3,7 +3,7 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR da68a6ba…`, `libJit.so 3e2a9d4c…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
+Pack: `experimental/cinema_update/` — `MLV2.TAR 4acadbd4…`, `libJit.so 94eaca28…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
 Film Sims 3D follow the movie/photo plane switch; experimental copies in `components/experimental/`).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
@@ -93,4 +93,17 @@ Report for each step: pass / fail / what you saw, plus the clips' file names.
 2. **Recipe Lab / Film Sims 3D banner after movie -> photo**: turn the mod ON in movie (banner shows), turn the dial to
    photo. The banner must appear in photo within about half a second, and a d-pad press must keep it there. Then back
    to movie: press a d-pad key, the banner must show in movie again. Logs: `osd_follow`.
+
+### 5a. Camera result 2026-12-16 23:42 (logs `camera_logs/20261216_234239/`, pack `da68a6ba`)
+
+- **HUD still blinks.** `hud_wipes` shows about 315 checks per 10 s, so the loop runs every ~32 ms, not 10 ms
+  (sleep granularity). Redraws after a wipe were 0 to 76 per 10 s. Sony's movie OSD is drawn through its own
+  EGL/GLES engine inside `libObj.so` (`eglSwapBuffers` and `eglAsyncSwapBuffersDMP` are internal, not exported),
+  so redrawing after a wipe cannot remove the gap. A steady HUD needs drawing in step with that engine (research).
+- **Banner lost in photo:** no `osd_follow` in the log. Cause: our own never-unmapped `/dev/mem` map of the movie
+  plane shows up in `/proc/self/maps`, so the scan still saw "movie" after the dial went to photo. Fixed in pack
+  `4acadbd4`: own maps are ignored and the camera's photo views win; the Unicorn test now includes our own map
+  line (old builds fail it).
+- **Film Sims 3D ERR 25:** `install_refused 19`, `region_busy 04869e2c`: the guard area above the kit window holds a
+  word 11 bits away from the RTOS fill (limit 10). Safety refusal, unchanged code; the look switching still logged.
 
