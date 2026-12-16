@@ -293,3 +293,36 @@ custom monitoring LUT and must not be labelled as one.
 - No direct `bl` caller of `SetNextFunctionValue` / `SetPreviousFunctionValue` and no importing library were found:
   they are reached through a function table (dial / custom-key dispatch). Verdict unchanged: nearest-stock auto shutter
   **POSSIBLE, Medium**; first step is a step-only test mod on the UI thread.
+
+## 7. HUD blinking: renderer research (2026-12-16, static only)
+
+**Camera facts** (`camera_logs/20261216_234239/cinema_hud.log`): the 10 ms keeper actually loops every ~32 ms
+(~315 checks / 10 s). Sentinel wipes seen: 0–76 per 10 s, i.e. Sony rewrites our part of `0xfe33a000` only a few
+times a second, yet every element blinks, and Recipe Lab's movie banner blinks too.
+
+**What the movie OSD is** (map dumps `camera_logs/20261208_033913`, `_035600`): in movie mode im.elf maps exactly
+one `0x96000` (640x480 RGBA4444) plane, `/dev/mem` `0xfe33a000`, at the VA where photo plane A was; photo mode
+maps two planes (`0x22a80000`, `0x22b16000`), which the banner mods already treat as a double buffer.
+
+**Renderer:** `libObj.so` carries Sony's "andromeda"/`ux::gfxeng` engine plus a GLES/EGL client (`.data` name
+table at `0x1288460..`: `eglSwapBuffers`, `eglAsyncSwapBuffersDMP`, `eglDrawFrameModeDMP`, ...; no relocations,
+no exported EGL symbols, no other library exports them). GPU access is `/dev/dmpgles2` (kernel `grm_gles.ko`,
+only `sugilite_ioctl`); its open/ioctl set-up is at `libObj 0x739b40` (`ioctl 0x80048206`, `0xc0048202`).
+`ux::gfxeng::GraphicsEngine` exports only `sys_getInstance`, `getFramebufferWidth/Height`, `updateResource` and
+two font/layout setters: **no exported render, flush or swap entry to hook.** The `/dev/fb0` references
+(`0x7a1xxx`) are MWF monitor/debug commands, not the renderer.
+
+**Working hypothesis (fits the logs, unproven):** the movie OSD is double-buffered like the photo one. Sony
+renders a frame only when something on screen changes (a few times a second) and alternates between
+`0xfe33a000` and a second buffer that Linux never maps (the GPU/display reach it directly, likely
+`0xfe33a000 ± 0x96000`). Our pixels exist in one buffer only, so the screen shows them half the time: blinking at
+Sony's update rate, with only every other render wiping the buffer we watch. A faster redraw cannot fix that.
+
+**Ways forward, in order:**
+1. **Read-only probe (next):** map PAs `0xfe33a000 - 0x96000`, `0xfe33a000`, `0xfe33a000 + 0x96000` read-only
+   from `/dev/mem` and sample their content (occupancy + hash) 20× over ~2 s in movie standby. If a neighbour
+   holds the same icons and alternates, the double buffer is confirmed and the fix is simply to draw into both
+   buffers (as the photo banner already does). Reads only display RAM, no registers, no writes.
+2. If there is no second buffer: hook the GPU submit path (GOT slot of `ioctl` in libObj, `0x126d604`) in a
+   logging-only diagnostic to find the frame-done ioctl, then draw right after it. Larger and riskier.
+3. Native alternative today: Sony's own Grid Line and Marker Display (centre, aspect markers) are steady.
