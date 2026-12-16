@@ -135,3 +135,8 @@ every ~0.2-0.3 s, so the red frame and guides still flicker briefly (diagnostic 
 
 Camera check: load the pack, MODS → Cinema HUD submenu shows 3 rows; ON in movie standby shows nothing unless a
 Social Guide is set; record 10 s → red frame only (no text); stop → frame gone; OFF → nothing left.
+
+**Camera 2026-12-17 (`camera_logs/20261217_002516`, pack `d827c079`):** works, still flickers (user). Recording
+query followed every start/stop (`hud_rec` 1/0 x3), 3-row menu and option changes logged, no freeze. Sony wiped our
+pixels 30-116 times per 10 s (`hud_wipes` high half); the keeper checked ~310 times per 10 s (~32 ms, the
+camera's shortest sleep), so each wipe is visible for up to ~30 ms: the flicker is the redraw delay, not a bug.
