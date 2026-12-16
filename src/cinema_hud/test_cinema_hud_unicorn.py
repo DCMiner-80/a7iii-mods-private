@@ -266,7 +266,7 @@ class Cam:
             uc.reg_write(reg, v & 0xffffffff)
         uc.reg_write(UC_ARM_REG_SP, STACK_TOP - 0x100)
         uc.reg_write(UC_ARM_REG_LR, LR_SENT | 1)
-        uc.emu_start((MOD_BASE + sym_off) | 1, LR_SENT, count=5_000_000)
+        uc.emu_start((MOD_BASE + sym_off) | 1, LR_SENT, count=60_000_000)
 
     def on(self):
         self.call(self.on_off & ~1, 1)
@@ -812,6 +812,36 @@ class T(unittest.TestCase):
         v = int(lines[0].split()[1], 16)
         self.assertGreater(v >> 16, 100)             # wipes redrawn in the window
         self.assertGreater(v & 0xffff, 700)          # 10 ms checks in the window
+
+
+    # ---- one-shot OSD buffer diagnostic (experimental 2026-12-17) ----
+    def test_40_osd_diag_once_read_only(self):
+        c = Cam(cfg(THIRDS=1))
+        c.on()
+        c.step(0)
+        c.step(1000)
+        self.assertFalse([l for l in c.log if l.startswith("od_")], "not before 3 s")
+        c.step(3100)
+        od = [l for l in c.log if l.startswith("od_")]
+        self.assertEqual(len([l for l in od if l.split()[0] in ("od_b", "od_p", "od_a")]), 120, od[:10])
+        for tag in ("od_nzb", "od_nzp", "od_nza", "od_shb", "od_sha", "od_t", "od_chg"):
+            self.assertEqual(sum(1 for l in od if l.split()[0] == tag), 1, tag)
+        nb = [(pa, prot) for pa, sz, prot in c.mmaps if pa in (PLANE_PA - 0x96000, PLANE_PA + 0x96000)]
+        self.assertEqual(sorted(nb), [(PLANE_PA - 0x96000, 1), (PLANE_PA + 0x96000, 1)], "neighbours read-only")
+        self.assertFalse(c.bad_writes)
+        n = len(c.log)
+        c.step(7000)
+        c.step(20000)
+        self.assertFalse([l for l in c.log[n:] if l.startswith("od_")], "once per ON")
+
+    def test_41_osd_diag_waits_behind_menu(self):
+        c = Cam(cfg(THIRDS=1))
+        c.on()
+        c.step(0)
+        c.fill_plane(0x123f)                         # Sony menu up
+        c.step(50)
+        c.step(3200)
+        self.assertFalse([l for l in c.log if l.startswith("od_")], "never behind a menu")
 
 
 if __name__ == "__main__":

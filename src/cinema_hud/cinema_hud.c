@@ -69,6 +69,7 @@ struct hud_state {
     uint8_t  m_fps, m_fmt, m_br, m_pad;   /* last values read (CSET_UNKNOWN = unknown) */
     uint32_t wipes, fast_ticks;            /* this 10 s window: redraws after a Sony wipe / 10 ms checks */
     uint32_t win_ms, win_left;             /* window start, windows still to log */
+    uint32_t diag_ms, diag_done;           /* one-shot OSD buffer diagnostic (experimental, 2026-12-17) */
 };
 _Static_assert(sizeof(struct hud_state) + STATE_OFF <= 16 + 256, "hud_state must fit the BSS");
 #define S ((volatile struct hud_state *)(__smod_bss + STATE_OFF))
@@ -341,6 +342,91 @@ static void wipe_log(volatile struct hud_state *s, uint32_t now)
     s->win_left--;
 }
 
+/* ---------------- one-shot OSD buffer diagnostic (experimental, 2026-12-17) ----------------
+ * Question: is the movie OSD double-buffered (every HUD element blinks)? The USB-side probe could not see live view,
+ * so once per ON, 3 s after the movie plane appears, the keeper samples the plane and the two 0x96000 areas next to
+ * it (read-only maps, reads were safe on the camera) 40 times, ~32 ms apart, and logs:
+ *   od_map <pa|rw>   every OSD-sized /dev/mem or /dev/stream map im.elf has now
+ *   od_nz<b|p|a>     non-zero words of 9600 read, first sample;  od_sh<b|a> words shared with the plane
+ *   od_t <ms>        sampling time;  od_<b|p|a> <hash> per sample;  od_chg <b:8><p:8><a:8> changes
+ * Reads only; drawing pauses ~1.3 s once. */
+#define OD_N 40u
+static void od_maps(void)
+{
+    int fd = (int)cs_sc3(CS_NR_OPEN, (long)"/proc/self/maps", 0, 0);
+    if (fd < 0) return;
+    char buf[1024], line[160];
+    uint32_t ll = 0;
+    for (;;) {
+        int r = (int)cs_sc3(CS_NR_READ, fd, (long)buf, sizeof(buf));
+        if (r <= 0) break;
+        for (int i = 0; i < r; i++) {
+            if (buf[i] != '\n') { if (ll < sizeof(line) - 1u) line[ll++] = buf[i]; continue; }
+            line[ll] = '\0';
+            ll = 0;
+            int n1 = 0, nh = 0, no = 0;
+            uint32_t lo = cs_parse_hex(line, &n1);
+            if (n1 <= 0 || line[n1] != '-') continue;
+            uint32_t hi = cs_parse_hex(line + n1 + 1, &nh);
+            int k = n1 + 1 + nh;
+            while (line[k] == ' ') k++;
+            int kp = k;
+            while (line[k] && line[k] != ' ') k++;
+            while (line[k] == ' ') k++;
+            uint32_t off = cs_parse_hex(line + k, &no);
+            if (hi - lo == CS_OSD_BYTES)
+                cs_log(HUD_LOG, "od_map", (off & ~0xfffu) | (line[kp + 1] == 'w' ? 1u : 0u));
+        }
+    }
+    cs_sc3(CS_NR_CLOSE, fd, 0, 0);
+}
+
+static uint32_t od_hash(const volatile uint32_t *w, uint32_t *nz)
+{
+    uint32_t h = 2166136261u, n = 0;
+    if (!w) { *nz = 0; return 0; }
+    for (uint32_t i = 0; i < CS_OSD_BYTES / 4u; i += 16u) { uint32_t v = w[i]; h = (h ^ v) * 16777619u; if (v) n++; }
+    *nz = n;
+    return h;
+}
+
+static uint32_t od_shared(const volatile uint32_t *a, const volatile uint32_t *b)
+{
+    uint32_t n = 0;
+    if (!a || !b) return 0;
+    for (uint32_t i = 0; i < CS_OSD_BYTES / 4u; i += 16u) { uint32_t x = a[i]; if (x && x == b[i]) n++; }
+    return n;
+}
+
+static void osd_diag(volatile struct hud_state *s)
+{
+    uint32_t pa = s->plane_pa;
+    const volatile uint32_t *ar[3];
+    ar[0] = (const volatile uint32_t *)(uintptr_t)cs_map_pa(pa - CS_OSD_BYTES, CS_OSD_BYTES, 1);
+    ar[1] = (const volatile uint32_t *)(uintptr_t)s->plane_va;
+    ar[2] = (const volatile uint32_t *)(uintptr_t)cs_map_pa(pa + CS_OSD_BYTES, CS_OSD_BYTES, 1);
+    od_maps();
+    uint32_t h[3][OD_N], nz[3], dummy, chg[3] = { 0, 0, 0 };
+    uint32_t t0 = cs_now_ms();
+    for (uint32_t k = 0; k < OD_N; k++) {
+        for (uint32_t a = 0; a < 3u; a++) {
+            h[a][k] = od_hash(ar[a], k ? &dummy : &nz[a]);
+            if (k && h[a][k] != h[a][k - 1u]) chg[a]++;
+        }
+        cs_sleep_ms(10);
+    }
+    uint32_t t = cs_now_ms() - t0;
+    cs_log(HUD_LOG, "od_nzb", nz[0]); cs_log(HUD_LOG, "od_nzp", nz[1]); cs_log(HUD_LOG, "od_nza", nz[2]);
+    cs_log(HUD_LOG, "od_shb", od_shared(ar[0], ar[1])); cs_log(HUD_LOG, "od_sha", od_shared(ar[2], ar[1]));
+    cs_log(HUD_LOG, "od_t", t);
+    cs_log(HUD_LOG, "od_chg", (chg[0] << 16) | (chg[1] << 8) | chg[2]);
+    for (uint32_t k = 0; k < OD_N; k++) {
+        cs_log(HUD_LOG, "od_b", h[0][k]); cs_log(HUD_LOG, "od_p", h[1][k]); cs_log(HUD_LOG, "od_a", h[2][k]);
+    }
+    if (ar[0]) cs_sc3(91 /* munmap */, (long)(uintptr_t)ar[0], CS_OSD_BYTES, 0);
+    if (ar[2]) cs_sc3(91 /* munmap */, (long)(uintptr_t)ar[2], CS_OSD_BYTES, 0);
+}
+
 __attribute__((used)) void hud_step(uint32_t now)
 {
     volatile struct hud_state *s = S;
@@ -358,6 +444,12 @@ __attribute__((used)) void hud_step(uint32_t now)
         }
     }
     volatile uint16_t *fb = (volatile uint16_t *)(uintptr_t)s->plane_va;
+
+    /* 1b. One-shot OSD buffer diagnostic, 3 s after the plane appears (not behind a Sony menu). */
+    if (fb && !s->diag_done && !s->busy) {
+        if (!s->diag_ms) s->diag_ms = now ? now : 1u;
+        else if (now - s->diag_ms >= 3000u) { s->diag_done = 1u; osd_diag(s); }
+    }
 
     /* 2. Recording state (4 Hz, movie plane only, option on). */
     if (fb && CFG(CFG_RECQ) && s->q_ok && (!s->last_q_ms || now - s->last_q_ms >= 250u)) {

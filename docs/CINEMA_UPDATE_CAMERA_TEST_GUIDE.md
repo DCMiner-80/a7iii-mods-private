@@ -3,7 +3,7 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR 4acadbd4…`, `libJit.so 94eaca28…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
+Pack: `experimental/cinema_update/` — `MLV2.TAR f9827904…`, `libJit.so f92618a3…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
 Film Sims 3D follow the movie/photo plane switch; experimental copies in `components/experimental/`).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
@@ -107,3 +107,10 @@ Report for each step: pass / fail / what you saw, plus the clips' file names.
 - **Film Sims 3D ERR 25:** `install_refused 19`, `region_busy 04869e2c`: the guard area above the kit window holds a
   word 11 bits away from the RTOS fill (limit 10). Safety refusal, unchanged code; the look switching still logged.
 
+
+### 5b. OSD buffer diagnostic (pack `f9827904`, 2026-12-17)
+
+The USB-side probe (`research/tenbit/osdbuf_probe`) ran cleanly but saw the camera's USB screen, not live view
+(im.elf had the photo planes mapped, `0xfe33a000` static). Neighbour reads were safe. Cinema HUD now runs a one-shot,
+read-only diagnostic 3 s after the movie plane appears: `od_map`, `od_nz*`, `od_sh*`, `od_chg` and 40 hashes per
+area in `cinema_hud.log`. Drawing pauses about 1.3 s once.
