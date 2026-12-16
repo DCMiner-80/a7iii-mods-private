@@ -28,12 +28,7 @@ BSS = 16 + 256   # 8 option bytes (+pad) then struct hud_state
 SUBMENU = [
     "Red Frame:2:Off|Thin|Medium|Thick",
     "Frame Blink:0:Off|On",
-    "Cine Guide:0:Off|2.39:1|2.35:1|4:3",
     "Social Guide:0:Off|1:1|4:5|9:16",
-    "Rule of Thirds:0:Off|On",
-    "Center Cross:0:Off|On",
-    "Status Line:2:Off|On|On + mode",
-    "Rec Detect:1:Off|Sony query",
 ]
 EXPORTS = ["hud_life", "hud_cfg", "hud_step", "hud_fast", "hud_vu_api", "__smod_bss"]
 

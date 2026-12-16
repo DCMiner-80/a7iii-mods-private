@@ -3,7 +3,7 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR 9a8ed7ab…`, `libJit.so 22aa50f6…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
+Pack: `experimental/cinema_update/` — `MLV2.TAR d827c079…`, `libJit.so 7f710a60…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
 Film Sims 3D follow the movie/photo plane switch; experimental copies in `components/experimental/`).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
@@ -123,3 +123,15 @@ planes, the same situation the dial auto-lock was added for after the 2026-12-07
 plane is chosen only at ON/OFF again and a dial turn still locks (the banner goes away by design). Kept: our own
 never-unmapped movie map is ignored and the camera's photo views win, so **ON in photo after a movie session** now
 draws a visible banner (old builds drew it into the hidden movie plane; new Unicorn M3 test, old builds fail it).
+
+### 5d. Cinema HUD slimmed (pack `d827c079`, 2026-12-17, user decision)
+
+Kept only what the stock firmware lacks: **Red Frame** (Off/Thin/Medium/Thick), **Frame Blink**, **Social Guide**
+(Off/1:1/4:5/9:16). Removed: Status Line (REC/STBY/mode/P422/FS3D text), Cine Guide, Rule of Thirds, Center Cross
+(use Sony's Grid Line / Marker Display), Rec Detect (the recording query is always on and still fails closed on
+non-4.04 bytes), the libbackup Record Setting read, the Pro 422 / FS3D read-only maps and the OSD diagnostic.
+Sections 1-4 above that mention the removed items no longer apply. Known: Sony clears and redraws the movie plane
+every ~0.2-0.3 s, so the red frame and guides still flicker briefly (diagnostic 2026-12-17, audit §7).
+
+Camera check: load the pack, MODS → Cinema HUD submenu shows 3 rows; ON in movie standby shows nothing unless a
+Social Guide is set; record 10 s → red frame only (no text); stop → frame gone; OFF → nothing left.

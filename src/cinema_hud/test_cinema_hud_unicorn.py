@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unicorn tests for CinemaHUD.mod (ILCE-7M3 4.04, experimental).
+"""Unicorn tests for CinemaHUD.mod (ILCE-7M3 4.04, experimental; slim 2026-12-17: red frame + social guides).
 
 Emulates: syscalls (open/read/write/close/mmap2/nanosleep/clock_gettime/rt_sigprocmask/clone), /proc/self/maps,
 the movie OSD plane (640x480 RGBA4444), the Pro 422 encoder page (read-only), the Film Sims 3D shm page
@@ -310,11 +310,11 @@ class Cam:
         return sum(1 for i in range(0, len(p), 2) if p[i:i + 2] == c)
 
 
-CFG = dict(FRAME=0, BLINK=1, CINE=2, SOCIAL=3, THIRDS=4, CROSS=5, STATUS=6, RECQ=7)
+CFG = dict(FRAME=0, BLINK=1, SOCIAL=2)
 
 
 def cfg(**kw):
-    c = [2, 0, 0, 0, 0, 0, 1, 1]          # Status Line "On" (no settings read) unless STATUS=2 is given
+    c = [2, 0, 0]
     for k, v in kw.items():
         c[CFG[k]] = v
     return c
@@ -332,14 +332,10 @@ class T(unittest.TestCase):
         self.assertEqual(m, 0x554e4d53)
         self.assertEqual(cfg_off, 0)
         self.assertEqual(cfg_call & ~1, SYMS["symbols"]["hud_cfg"] & ~1)
-        self.assertEqual([i[0] for i in items], ["Red Frame", "Frame Blink", "Cine Guide", "Social Guide",
-                                                 "Rule of Thirds", "Center Cross", "Status Line", "Rec Detect"])
-        self.assertEqual(items[2][2], ["Off", "2.39:1", "2.35:1", "4:3"])
-        self.assertEqual(items[3][2], ["Off", "1:1", "4:5", "9:16"])
-        self.assertEqual([i[1] for i in items], [2, 0, 0, 0, 0, 0, 2, 1])
-        self.assertEqual(items[6][2], ["Off", "On", "On + mode"])
-        for _, _, opts in items:
-            self.assertTrue(2 <= len(opts) <= 6)
+        self.assertEqual([i[0] for i in items], ["Red Frame", "Frame Blink", "Social Guide"])
+        self.assertEqual(items[0][2], ["Off", "Thin", "Medium", "Thick"])
+        self.assertEqual(items[2][2], ["Off", "1:1", "4:5", "9:16"])
+        self.assertEqual([i[1] for i in items], [2, 0, 0])
 
     def test_02_reloc_single_vu_word(self):
         c = Cam()
@@ -351,12 +347,17 @@ class T(unittest.TestCase):
         live = struct.unpack("<I", c.uc.mem_read(MOD_BASE + off, 4))[0]
         self.assertEqual(live, LIVE_VU + 0x2eddb3)
 
-    def test_03_on_maps_readonly_and_spawns(self):
-        c = Cam()
+    def test_03_on_maps_only_plane_and_stack(self):
+        c = Cam(cfg(SOCIAL=1))
         c.on()
         self.assertIn("hud_keeper 00001092", c.log)
-        ro = [(pa, prot) for pa, sz, prot in c.mmaps if pa in (0x03e34000, 0x04860000)]
-        self.assertEqual(sorted(ro), [(0x03e34000, 1), (0x04860000, 1)])
+        c.rec = 1
+        for t in range(0, 5000, 50):
+            c.step(t)
+        self.assertEqual([pa for pa, sz, prot in c.mmaps if pa is not None], [PLANE_PA],
+                         "nothing mapped but the movie plane (no Pro 422 / FS3D / neighbour maps)")
+        self.assertEqual(c.bk_calls, [], "libbackup never called")
+        self.assertFalse([l for l in c.log if l.startswith(("hud_bk", "hud_mode", "od_"))], c.log)
         self.assertFalse(c.bad_writes)
 
     def test_04_no_plane_no_draw_no_query(self):
@@ -370,19 +371,17 @@ class T(unittest.TestCase):
         self.assertEqual(c.plane(), b"\0" * OSD_BYTES)
         self.assertFalse(c.bad_writes)
 
-    def test_05_standby_defaults(self):
+    def test_05_standby_draws_nothing(self):
         c = Cam()
         c.on()
         c.step(1000)
         self.assertGreater(c.isrec_calls, 0)
-        self.assertEqual(c.count(RED), 0, "no red frame in standby")
-        self.assertEqual(c.px(6, 41), BOXBG, "status box top-left")
-        self.assertEqual(c.px(0, 0), 0)
+        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "no frame, no status text, no guides in standby")
         self.assertIn("hud_plane fe33a000", c.log)
         self.assertFalse(c.bad_writes)
 
     def test_06_record_frame_medium_and_erase(self):
-        c = Cam(cfg(STATUS=0))
+        c = Cam()
         c.on()
         c.step(0)
         c.rec = 1
@@ -391,7 +390,7 @@ class T(unittest.TestCase):
         for x, y in ((0, 0), (3, 3), (639, 479), (636, 0), (0, 476), (320, 2)):
             self.assertEqual(c.px(x, y), RED, (x, y))
         self.assertEqual(c.px(4, 4), 0)
-        self.assertEqual(c.count(RED), 640 * 480 - 632 * 472)
+        self.assertEqual(c.count(RED), 640 * 480 - 632 * 472, "only the frame: no red REC text")
         c.rec = 0
         c.step(600)
         self.assertIn("hud_rec 00000000", c.log)
@@ -400,19 +399,19 @@ class T(unittest.TestCase):
 
     def test_07_thickness_options(self):
         for opt, t in ((1, 2), (2, 4), (3, 8)):
-            c = Cam(cfg(FRAME=opt, STATUS=0))
+            c = Cam(cfg(FRAME=opt))
             c.on()
             c.rec = 1
             c.step(0)
             self.assertEqual(c.count(RED), 640 * 480 - (640 - 2 * t) * (480 - 2 * t), opt)
-        c = Cam(cfg(FRAME=0, STATUS=0))
+        c = Cam(cfg(FRAME=0))
         c.on()
         c.rec = 1
         c.step(0)
-        self.assertEqual(c.count(RED), 0, "frame Off")
+        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "frame Off")
 
     def test_08_blink(self):
-        c = Cam(cfg(BLINK=1, STATUS=0))
+        c = Cam(cfg(BLINK=1))
         c.on()
         c.rec = 1
         c.step(0)
@@ -422,78 +421,38 @@ class T(unittest.TestCase):
         c.step(1000)
         self.assertEqual(c.px(0, 0), RED)
 
-    def test_09_guides_geometry_and_bounds(self):
-        for opt, gid in ((1, 1), (2, 2), (3, 3)):
-            c = Cam(cfg(CINE=opt, STATUS=0))
-            c.on()
-            c.step(0)
-            x, y, w, h = guide_rect(gid)
-            self.assertEqual(c.px(x, y), WHITE, (opt, x, y))
-            self.assertEqual(c.px(x + w - 1, y + h - 1), WHITE)
-            self.assertEqual(c.px(x + 2, y + 2), 0, "outline only, 2 px")
-            self.assertEqual(c.px(x + w // 2, y + h // 2), 0)
-            self.assertFalse(c.bad_writes)
+    def test_09_social_guides_geometry_and_bounds(self):
         for opt, gid in ((1, 4), (2, 5), (3, 6)):
-            c = Cam(cfg(SOCIAL=opt, STATUS=0))
+            c = Cam(cfg(FRAME=0, SOCIAL=opt))
             c.on()
             c.step(0)
             x, y, w, h = guide_rect(gid)
             self.assertEqual(c.px(x, y), YELLOW, (opt, x, y))
             self.assertEqual(c.px(x + w - 1, y + h - 1), YELLOW)
-            self.assertEqual(c.px(x - 1, y + 100), 0)
-        self.assertEqual(guide_rect(1), (0, 89, 640, 301))
-        self.assertEqual(guide_rect(3), (80, 37, 480, 405))
+            self.assertEqual(c.px(x + 2, y + 2), 0, "outline only, 2 px")
+            self.assertEqual(c.px(x + w // 2, y + h // 2), 0)
+            if x:
+                self.assertEqual(c.px(x - 1, y + 100), 0)
+            self.assertEqual(c.count(YELLOW), 2 * w * 2 + 2 * (h - 4) * 2, "only the guide")
+            self.assertFalse(c.bad_writes)
         self.assertEqual(guide_rect(6), (218, 37, 203, 405))
 
-    def test_10_thirds_and_cross(self):
-        c = Cam(cfg(THIRDS=1, CROSS=1, STATUS=0))
+    def test_10_guide_switch_and_off_erases(self):
+        c = Cam(cfg(FRAME=0, SOCIAL=1))
         c.on()
         c.step(0)
-        self.assertEqual(c.px(213, 100), GREY)
-        self.assertEqual(c.px(426, 100), GREY)
-        self.assertEqual(c.px(100, 37 + 135), GREY)
-        self.assertEqual(c.px(320, 239), WHITE)
-        self.assertEqual(c.px(305, 239), WHITE)
-        self.assertEqual(c.px(320, 254), WHITE)
-        c.set_cfg(cfg(THIRDS=0, CROSS=0, STATUS=0))
+        c.set_cfg(cfg(FRAME=0, SOCIAL=3))
         c.step(50)
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "turning options off erases them")
+        x, y, w, h = guide_rect(6)
+        self.assertEqual(c.px(x, y), YELLOW)
+        x1, y1, w1, h1 = guide_rect(4)
+        self.assertEqual(c.px(x1, y1 + 50), 0, "old guide erased")
+        c.set_cfg(cfg(FRAME=0, SOCIAL=0))
+        c.step(100)
+        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "guide Off erases it")
 
-    def test_11_status_pro422_fs3d(self):
-        c = Cam(cfg())
-        c.enc_p422()
-        c.fs_page(True)
-        c.on()
-        c.rec = 1
-        c.step(0)
-        c.step(65_000)
-        # status text is drawn red while recording; decode by checking the log-free way: the box widened
-        box_w = 0
-        while c.px(6 + box_w, 41) == BOXBG:
-            box_w += 1
-        text = "REC 01:05  FPS --  P422 4K200 HD194 120P200  FS3D"
-        self.assertEqual(box_w, min(len(text), 43) * 6 + 6, box_w)
-        self.assertGreater(c.count(RED), 640 * 480 - 632 * 472, "red frame + red REC text")
-
-    def test_12_status_unknown_firmware_and_stock(self):
-        c = Cam(cfg())
-        c.uc.mem_write(ENC_VA + AVC[0], b"\x11" * 6)
-        c.on()
-        c.step(0)
-        w = 0
-        while c.px(6 + w, 41) == BOXBG:
-            w += 1
-        self.assertEqual(w, len("STBY  FPS --  P422 ?") * 6 + 6)
-        c2 = Cam(cfg())
-        c2.on()
-        c2.step(0)
-        w = 0
-        while c2.px(6 + w, 41) == BOXBG:
-            w += 1
-        self.assertEqual(w, len("STBY  FPS --") * 6 + 6, "stock rows: no P422 tag")
-
-    def test_13_busy_overlay_stops_drawing(self):
-        c = Cam(cfg(CINE=1))
+    def test_11_busy_overlay_stops_drawing(self):
+        c = Cam(cfg(SOCIAL=1))
         c.on()
         c.step(0)
         c.fill_plane(0x222f)        # Sony menu paints the plane opaque
@@ -504,24 +463,11 @@ class T(unittest.TestCase):
         c.fill_plane(0)
         c.step(100)
         self.assertIn("hud_busy 00000000", c.log)
-        x, y, w, h = guide_rect(1)
-        self.assertEqual(c.px(x, y), WHITE, "drawing resumes")
+        x, y, w, h = guide_rect(4)
+        self.assertEqual(c.px(x, y), YELLOW, "drawing resumes")
 
-    def test_14_rec_detect_off(self):
-        c = Cam(cfg(RECQ=0, STATUS=1))
-        c.on()
-        c.rec = 1
-        for t in range(0, 2000, 50):
-            c.step(t)
-        self.assertEqual(c.isrec_calls, 0)
-        self.assertEqual(c.count(RED), 0)
-        w = 0
-        while c.px(6 + w, 41) == BOXBG:
-            w += 1
-        self.assertEqual(w, len("REC --  FPS --") * 6 + 6)
-
-    def test_15_off_erases_everything(self):
-        c = Cam(cfg(CINE=2, SOCIAL=3, THIRDS=1, CROSS=1, BLINK=0))
+    def test_12_off_erases_everything(self):
+        c = Cam(cfg(FRAME=3, SOCIAL=3))
         c.on()
         c.rec = 1
         c.step(0)
@@ -531,8 +477,8 @@ class T(unittest.TestCase):
         self.assertTrue(any(l.startswith("hud_off") for l in c.log))
         self.assertFalse(c.bad_writes)
 
-    def test_16_off_when_plane_gone_writes_nothing(self):
-        c = Cam(cfg(CINE=1))
+    def test_13_off_when_plane_gone_writes_nothing(self):
+        c = Cam(cfg(SOCIAL=1))
         c.on()
         c.step(0)
         snap = c.plane()
@@ -540,8 +486,8 @@ class T(unittest.TestCase):
         c.off()
         self.assertEqual(c.plane(), snap, "unlisted plane is never written")
 
-    def test_17_plane_moves(self):
-        c = Cam(cfg(CINE=1, STATUS=0))
+    def test_14_plane_moves(self):
+        c = Cam(cfg(FRAME=0, SOCIAL=2))
         c.on()
         c.step(0)
         snap = c.plane()
@@ -549,20 +495,11 @@ class T(unittest.TestCase):
         c.step(600)
         self.assertIn("hud_plane fe3d0000", c.log)
         self.assertEqual(c.plane(), snap, "old plane untouched after the move")
-        x, y, w, h = guide_rect(1)
-        self.assertEqual(c.px(x, y, OSD2_VA), WHITE)
+        x, y, w, h = guide_rect(5)
+        self.assertEqual(c.px(x, y, OSD2_VA), YELLOW)
 
-    def test_18_sony_repaint_redrawn(self):
-        c = Cam(cfg(CINE=1, STATUS=0))
-        c.on()
-        c.step(0)
-        c.fill_plane(0)
-        c.step(50)
-        x, y, w, h = guide_rect(1)
-        self.assertEqual(c.px(x, y), WHITE)
-
-    def test_19_repeated_on_off(self):
-        c = Cam(cfg(CINE=3, THIRDS=1))
+    def test_15_repeated_on_off(self):
+        c = Cam(cfg(SOCIAL=3))
         for i in range(10):
             c.keeper_exited()
             c.on()
@@ -574,14 +511,14 @@ class T(unittest.TestCase):
         self.assertEqual(sum(1 for pa, sz, p in c.mmaps if pa == PLANE_PA), 1, "one own map per PA, reused")
         self.assertFalse(c.bad_writes)
 
-    def test_20_no_second_keeper_while_first_runs(self):
+    def test_16_no_second_keeper_while_first_runs(self):
         c = Cam()
         c.on()
         c.off()            # keeper flag still set (thread did not exit in time)
         c.on()
         self.assertEqual(sum(1 for l in c.log if l.startswith("hud_keeper ")), 1)
 
-    def test_21_cfg_callback_logs_only(self):
+    def test_17_cfg_callback_logs_only(self):
         c = Cam()
         c.on()
         snap = c.plane()
@@ -589,217 +526,71 @@ class T(unittest.TestCase):
         self.assertTrue(any(l.startswith("hud_cfg 0002") for l in c.log), c.log)
         self.assertEqual(c.plane(), snap)
 
-    def test_22_fingerprint_mismatch_fails_closed(self):
-        c = Cam(cfg(STATUS=1), fingerprint=False)
+    def test_18_fingerprint_mismatch_fails_closed(self):
+        c = Cam(cfg(SOCIAL=1), fingerprint=False)
         c.on()
         self.assertIn("hud_qfp 00000000", c.log)
         c.rec = 1
         for t in range(0, 2000, 50):
             c.step(t)
         self.assertEqual(c.isrec_calls, 0, "never call a function whose bytes are not the 4.04 ones")
-        self.assertEqual(c.count(RED), 0)
-        w = 0
-        while c.px(6 + w, 41) == BOXBG:
-            w += 1
-        self.assertEqual(w, len("REC --  FPS --") * 6 + 6)
+        self.assertEqual(c.count(RED), 0, "no red frame without a trusted recording state")
+        x, y, w, h = guide_rect(4)
+        self.assertEqual(c.px(x, y), YELLOW, "guides still work")
 
-    def test_23_fingerprint_ok_logged(self):
+    def test_19_fingerprint_ok_logged(self):
         c = Cam()
         c.on()
         self.assertIn("hud_qfp 00000001", c.log)
 
-    # ---- Record Setting from Sony's settings store (Status Line "On + mode") ----
-    def test_24_mode_hd24_shown(self):
-        c = Cam(cfg(STATUS=2))
-        c.on()
-        self.assertIn("hud_bk 00000000", c.log)
-        self.assertEqual(sorted(c.bk_calls), sorted([("dsize", ID_FMT), ("dsize", ID_FPS), ("dsize", ID_BR)]))
-        c.step(1000)
-        self.assertEqual(c.status_text(), "STBY  HD 24p 50M")
-        self.assertIn("hud_mode 0001030a", c.log)
-        self.assertFalse(c.bad_writes)
+    # ---- wipe follower (Sony clears and redraws the single movie plane in place) ----
+    def test_20_wipe_follow_restores_every_combination(self):
+        for f in (0, 1, 2, 3):
+            for so in (0, 1, 2, 3):
+                if not (f or so):
+                    continue
+                kw = dict(FRAME=f, SOCIAL=so)
+                c = Cam(cfg(**kw))
+                c.on()
+                c.rec = 1
+                c.step(0)
+                c.step(100)
+                want = c.plane()
+                c.osd_writes = 0
+                for t in (110, 120, 130):
+                    c.fast(t)
+                self.assertEqual(c.osd_writes, 0, f"intact: nothing written {kw}")
+                c.fill_plane(0)
+                c.fast(140)
+                self.assertEqual(c.plane(), want, f"wipe: exact redraw {kw}")
+                c.osd_writes = 0
+                c.fast(150)
+                self.assertEqual(c.osd_writes, 0, f"after redraw: intact again {kw}")
+                self.assertFalse(c.bad_writes)
 
-    def test_25_all_six_modes(self):
-        cases = [({ID_FMT: 6, ID_FPS: 3, ID_BR: 0x0e}, "4K 24p 100M"), ({ID_FMT: 6, ID_FPS: 2, ID_BR: 0x0e}, "4K 30p 100M"),
-                 ({ID_FMT: 1, ID_FPS: 3, ID_BR: 0x0a}, "HD 24p 50M"), ({ID_FMT: 1, ID_FPS: 2, ID_BR: 0x0a}, "HD 30p 50M"),
-                 ({ID_FMT: 1, ID_FPS: 0, ID_BR: 0x0a}, "HD 60p 50M"), ({ID_FMT: 1, ID_FPS: 4, ID_BR: 0x0e}, "HD 120p 100M")]
-        for store, want in cases:
-            c = Cam(cfg(STATUS=2))
-            c.store = dict(store)
-            c.on()
-            c.step(1000)
-            self.assertEqual(c.status_text(), "STBY  " + want)
-
-    def test_26_unknown_values_never_guessed(self):
-        c = Cam(cfg(STATUS=2))
-        c.store = {ID_FMT: 2, ID_FPS: 5, ID_BR: 0x33}
-        c.on()
-        c.step(1000)
-        self.assertEqual(c.status_text(), "STBY  -- --")
-
-    def test_27_p422_tag_only_for_current_mode(self):
-        c = Cam(cfg(STATUS=2))
-        c.store = dict(MODE_4K24)
-        c.enc_p422()
-        c.on()
-        c.step(1000)
-        self.assertEqual(c.status_text(), "STBY  4K 24p 100M  P422 200")
-        c.enc_stock()
-        c.step(2000)
-        self.assertEqual(c.status_text(), "STBY  4K 24p 100M")
-        c.uc.mem_write(ENC_VA + AVC[0], b"\x11" * 6)       # this mode's row unreadable
-        c.step(3000)
-        self.assertEqual(c.status_text(), "STBY  4K 24p 100M  P422 ?")
-
-    def test_28_reads_rate_limited_standby_only(self):
-        c = Cam(cfg(STATUS=2))
-        c.on()
-        for t in range(50, 3050, 50):
-            c.step(t)
-        reads = [x for x in c.bk_calls if x[0] == "read"]
-        self.assertEqual(len(reads), 3 * 3, "3 ids once a second")
-        c.rec = 1
-        c.bk_calls.clear()
-        for t in range(3050, 6050, 50):
-            c.step(t)
-        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [], "no reads while recording")
-        self.assertTrue(c.status_text().startswith("REC 00:0"))
-        self.assertTrue(c.status_text().endswith("HD 24p 50M"), "last value kept while recording")
-
-    def test_29_no_reads_while_menu_shown_or_no_plane(self):
-        c = Cam(cfg(STATUS=2))
-        c.on()
-        c.fill_plane(0x123f)          # opaque Sony menu
-        for t in range(0, 3000, 50):
-            c.step(t)
-        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [])
-        c2 = Cam(cfg(STATUS=2))
-        c2.maps_plane = 0
-        c2.on()
-        for t in range(0, 3000, 50):
-            c2.step(t)
-        self.assertEqual([x for x in c2.bk_calls if x[0] == "read"], [])
-
-    def test_30_status_on_never_touches_libbackup(self):
-        c = Cam(cfg(STATUS=1))
-        c.on()
-        for t in range(0, 3000, 50):
-            c.step(t)
-        self.assertEqual(c.bk_calls, [])
-        self.assertEqual(c.status_text(), "STBY  FPS --")
-
-    def test_31_refused_when_bytes_differ_or_missing(self):
-        for kw in (dict(bk_bytes_ok=False), dict(libbackup=False)):
-            c = Cam(cfg(STATUS=2), **kw)
-            c.on()
-            c.step(1000)
-            self.assertEqual(c.bk_calls, [], kw)
-            self.assertIn("hud_bk 00000001", c.log)
-            self.assertEqual(c.status_text(), "STBY  -- --")
-
-    def test_32_refused_when_size_not_one(self):
-        c = Cam(cfg(STATUS=2))
-        del c.store[ID_BR]
-        c.on()
-        c.step(1000)
-        self.assertIn("hud_bk 00000002", c.log)
-        self.assertEqual([x for x in c.bk_calls if x[0] == "read"], [])
-
-    def test_33_three_failed_reads_stop_asking(self):
-        c = Cam(cfg(STATUS=2))
-        c.on()
-        c.bk_fail = True
-        for t in range(1000, 8000, 50):
-            c.step(t)
-        reads = [x for x in c.bk_calls if x[0] == "read"]
-        self.assertEqual(len(reads), 9, "3 attempts x 3 ids, then stop")
-        self.assertIn("hud_bk_off 00000003", c.log)
-        self.assertEqual(c.status_text(), "STBY  -- --")
-
-    def test_34_switching_to_mode_while_on_checks_once(self):
-        c = Cam(cfg(STATUS=1))
-        c.on()
-        self.assertEqual(c.bk_calls, [])
-        c.set_cfg(cfg(STATUS=2))
-        c.call(SYMS["symbols"]["hud_cfg"], 2)
-        c.call(SYMS["symbols"]["hud_cfg"], 2)
-        self.assertEqual(len([x for x in c.bk_calls if x[0] == "dsize"]), 3, "checked once")
-        c.step(1000)
-        self.assertEqual(c.status_text(), "STBY  HD 24p 50M")
-
-    def test_35_setting_change_followed(self):
-        c = Cam(cfg(STATUS=2))
-        c.on()
-        c.step(1000)
-        c.store = dict(MODE_4K24)
-        c.step(1500)
-        self.assertEqual(c.status_text(), "STBY  HD 24p 50M", "not re-read within a second")
-        c.step(2000)
-        self.assertEqual(c.status_text(), "STBY  4K 24p 100M")
-        self.assertIn("hud_mode 0006030e", c.log)
-
-
-    # ---- wipe follower (camera 2026-12-16: Sony repaints the plane, everything blinked) ----
-    def test_36_wipe_follow_restores_every_combination(self):
-        combos = [dict(FRAME=f, CINE=cn, SOCIAL=so, THIRDS=th, CROSS=cr, STATUS=st)
-                  for f in (1, 2, 3) for cn in (0, 1, 2, 3) for so in (0, 1, 2, 3)
-                  for th, cr, st in ((1, 1, 1), (0, 0, 0), (1, 0, 1))]
-        for kw in combos:
-            c = Cam(cfg(**kw))
-            c.on()
-            c.rec = 1
-            c.step(0)
-            c.step(100)
-            want = c.plane()
-            c.osd_writes = 0
-            for t in (110, 120, 130):
-                c.fast(t)
-            self.assertEqual(c.osd_writes, 0, f"intact: nothing written {kw}")
-            c.fill_plane(0)                          # Sony wipes the whole plane
-            c.fast(140)
-            self.assertEqual(c.plane(), want, f"wipe: exact redraw {kw}")
-            c.osd_writes = 0
-            c.fast(150)
-            self.assertEqual(c.osd_writes, 0, f"after redraw: intact again {kw}")
-            self.assertFalse(c.bad_writes)
-
-    def test_37_each_element_alone_is_followed(self):
-        for kw in (dict(FRAME=3), dict(CINE=3), dict(SOCIAL=3), dict(THIRDS=1), dict(CROSS=1), dict(STATUS=1)):
-            base = dict(FRAME=0, STATUS=0)
-            base.update(kw)
-            c = Cam(cfg(**base))
-            c.on()
-            c.rec = 1
-            c.step(0)
-            want = c.plane()
-            self.assertNotEqual(want, b"\0" * OSD_BYTES, kw)
-            c.fill_plane(0)
-            c.fast(10)
-            self.assertEqual(c.plane(), want, kw)
-
-    def test_38_no_redraw_behind_menu_or_when_off(self):
-        c = Cam(cfg(THIRDS=1))
+    def test_21_no_redraw_behind_menu_or_when_off(self):
+        c = Cam(cfg(SOCIAL=2))
         c.on()
         c.step(0)
         c.fill_plane(0x123f)                         # Sony menu
-        c.step(50)                                   # busy detected, drawn forgotten
+        c.step(50)
         c.osd_writes = 0
         c.fast(60)
         self.assertEqual(c.osd_writes, 0)
         c.fill_plane(0)
-        c.step(100)                                  # menu gone: normal step draws again
+        c.step(100)
         c.off()
         c.fill_plane(0)
         c.osd_writes = 0
         c.fast(200)
         self.assertEqual(c.osd_writes, 0, "OFF: nothing redrawn")
 
-    def test_39_wipe_counter_logged(self):
-        c = Cam(cfg(THIRDS=1))
+    def test_22_wipe_counter_logged(self):
+        c = Cam(cfg(SOCIAL=1))
         c.on()
         c.step(1)
         t = 1
-        for i in range(1100):                        # ~11 s of 10 ms checks, Sony wipes every 4th
+        for i in range(1100):
             t += 10
             if i % 4 == 0:
                 c.fill_plane(0)
@@ -810,38 +601,8 @@ class T(unittest.TestCase):
         lines = [l for l in c.log if l.startswith("hud_wipes ")]
         self.assertEqual(len(lines), 1, c.log)
         v = int(lines[0].split()[1], 16)
-        self.assertGreater(v >> 16, 100)             # wipes redrawn in the window
-        self.assertGreater(v & 0xffff, 700)          # 10 ms checks in the window
-
-
-    # ---- one-shot OSD buffer diagnostic (experimental 2026-12-17) ----
-    def test_40_osd_diag_once_read_only(self):
-        c = Cam(cfg(THIRDS=1))
-        c.on()
-        c.step(0)
-        c.step(1000)
-        self.assertFalse([l for l in c.log if l.startswith("od_")], "not before 3 s")
-        c.step(3100)
-        od = [l for l in c.log if l.startswith("od_")]
-        self.assertEqual(len([l for l in od if l.split()[0] in ("od_b", "od_p", "od_a")]), 120, od[:10])
-        for tag in ("od_nzb", "od_nzp", "od_nza", "od_shb", "od_sha", "od_t", "od_chg"):
-            self.assertEqual(sum(1 for l in od if l.split()[0] == tag), 1, tag)
-        nb = [(pa, prot) for pa, sz, prot in c.mmaps if pa in (PLANE_PA - 0x96000, PLANE_PA + 0x96000)]
-        self.assertEqual(sorted(nb), [(PLANE_PA - 0x96000, 1), (PLANE_PA + 0x96000, 1)], "neighbours read-only")
-        self.assertFalse(c.bad_writes)
-        n = len(c.log)
-        c.step(7000)
-        c.step(20000)
-        self.assertFalse([l for l in c.log[n:] if l.startswith("od_")], "once per ON")
-
-    def test_41_osd_diag_waits_behind_menu(self):
-        c = Cam(cfg(THIRDS=1))
-        c.on()
-        c.step(0)
-        c.fill_plane(0x123f)                         # Sony menu up
-        c.step(50)
-        c.step(3200)
-        self.assertFalse([l for l in c.log if l.startswith("od_")], "never behind a menu")
+        self.assertGreater(v >> 16, 100)
+        self.assertGreater(v & 0xffff, 700)
 
 
 if __name__ == "__main__":
