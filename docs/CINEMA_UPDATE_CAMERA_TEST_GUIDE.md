@@ -3,7 +3,7 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR adde8394…`, `libJit.so 47d85524…`.
+Pack: `experimental/cinema_update/` — `MLV2.TAR bfb0d4c8…`, `libJit.so 040aa1e6…` (HUD with "On + mode", 2026-12-16).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
 
