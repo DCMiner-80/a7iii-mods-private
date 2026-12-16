@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unicorn ARMv7 Thumb-2 end-to-end verification of RecipeLab.mod (A7 III FW 4.04)."""
+import os
 import pathlib
 import struct
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE
@@ -8,9 +9,8 @@ from unicorn.arm_const import (
     UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
 )
 
-MOD_PATH = pathlib.Path(
-    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/mods_menu_custom/components/RecipeLab.mod"
-)
+MOD_PATH = pathlib.Path(os.environ.get("MOD_PATH",   # MOD_PATH=.../components/experimental/RecipeLab.mod for the experimental build
+    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/mods_menu_custom/components/RecipeLab.mod"))
 
 MOD_BASE   = 0x50000000
 STACK_TOP  = 0x50400000
@@ -552,6 +552,23 @@ def main():
     mu.mem_write(MOVIE_VA + (BY * 640 + BX) * 2, b"\x00" * (BW * 2))
     seen = run_keeper(1)
     assert mpx(BX, BY) == BORDER, "keeper redraws the banner in the movie plane"
+    # M3 (2026-12-16, camera bug): ON in movie, then the dial goes to photo. The keeper must follow within
+    #     500 ms (10 ticks) into the photo views and wipe its banner from the movie plane; a key press back in
+    #     movie draws into the movie plane again and wipes the photo banner.
+    mu.mem_write(OSD_A_VA, b"\x00" * OSD_SIZE); mu.mem_write(OSD_B_VA, b"\x00" * OSD_SIZE)
+    maps_bytes = global_maps
+    log_out.clear()
+    seen = run_keeper(10)
+    assert px(OSD_A_VA, BX, BY) == BORDER and px(OSD_B_VA, BX, BY) == BORDER, "followed into the photo planes"
+    assert mpx(BX, BY) == 0 and mpx(BX + BW - 1, BY + BH - 1) == 0, "banner wiped from the movie plane it left"
+    assert "osd_follow 22a80001" in "".join(log_out).splitlines(), log_out
+    seen9 = run_keeper(9)
+    maps_bytes = movie_maps("rw-s")
+    mu.mem_write(st + 4, struct.pack("<I", 1))
+    mu.mem_write(EV_BUF, struct.pack("<II", 0, 0x15010092)); call_thumb(MOD_BASE + handler_off, 0xdeadbeef, EV_BUF, 1)
+    assert mpx(BX, BY) == BORDER, "key press after the switch back draws into the movie plane"
+    assert px(OSD_A_VA, BX, BY) == 0 and px(OSD_B_VA, BX, BY) == 0, "photo banner wiped when leaving photo"
+    print("Plane switch: movie -> photo followed by the keeper, photo -> movie on a key press: OK")
     # OFF (armed) clears it
     mu.mem_write(st + 4, struct.pack("<I", 1)); mu.mem_write(st + 32, struct.pack("<I", 0))
     call_thumb(MOD_BASE + off_off, 0)

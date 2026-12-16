@@ -11,7 +11,8 @@
  *
  * Recording state = Sony's own WrapperSettingUtil::isMovieRecording (viewUnified2.so +0x2eddb3), which asks model
  * "@M096" for inhibit factor 0x16 bit 3 and returns 1 when the query fails (fails VISIBLE). Called from the
- * keeper thread at 4 Hz only while the movie plane is mapped; "Rec Detect: Off" never calls it.
+ * keeper thread at 4 Hz only while the movie plane is mapped. Every 10 ms the keeper also re-draws whatever Sony
+ * wiped (see hud_fast); "Rec Detect: Off" never calls it.
  * Other mods' state is read through a read-only /dev/mem map; this mod writes nothing outside its own OSD map.
  * No hooks, so it runs next to Recipe Lab / Film Sims 3D (which share EventManager::push).
  *
@@ -66,6 +67,8 @@ struct hud_state {
     uint32_t bk_fail;       /* consecutive failed reads */
     uint32_t last_mode_ms;
     uint8_t  m_fps, m_fmt, m_br, m_pad;   /* last values read (CSET_UNKNOWN = unknown) */
+    uint32_t wipes, fast_ticks;            /* this 10 s window: redraws after a Sony wipe / 10 ms checks */
+    uint32_t win_ms, win_left;             /* window start, windows still to log */
 };
 _Static_assert(sizeof(struct hud_state) + STATE_OFF <= 16 + 256, "hud_state must fit the BSS");
 #define S ((volatile struct hud_state *)(__smod_bss + STATE_OFF))
@@ -280,6 +283,64 @@ static uint32_t own_map(volatile struct hud_state *s, uint32_t pa)
     return 0u;   /* more than two planes seen: never map a third */
 }
 
+/* ---------------- wipe follower (2026-12-16 camera: everything blinked) ----------------
+ * Sony repaints the movie plane far more often than the 50 ms step, so between two steps our pixels were gone.
+ * Every 10 ms the keeper checks one pixel of each element it drew and redraws all of them at once when any is
+ * gone. It only re-writes what is already recorded in s->drawn (no new decisions, no Sony calls). */
+static int drawn_intact(volatile const uint16_t *fb, const volatile hud_desc_t *d)
+{
+    cg_rect_t r;
+    if (d->frame_t && (fb[d->frame_t / 2u * CD_W + CD_W / 2] != CD_RED ||
+                       fb[(CD_H - 1 - d->frame_t / 2u) * CD_W + CD_W / 3] != CD_RED)) return 0;
+    if (d->status && d->text[0]) {              /* box background, top-right corner (no glyph, no frame) */
+        int len = 0;
+        while (len < 43 && d->text[len]) len++;
+        if (fb[(CG_IMG_Y + 5) * CD_W + 6 + len * 6 + 4] != CD_BOXBG) return 0;
+    }
+    if (d->thirds) {
+        cg_image_rect(&r);
+        if (fb[(r.y + r.h / 3) * CD_W + r.x + r.w / 6] != CD_GREY) return 0;
+    }
+    if (d->cross) {
+        cg_image_rect(&r);
+        if (fb[(r.y + r.h / 2) * CD_W + r.x + r.w / 2 + 10] != CD_WHITE) return 0;
+    }
+    if (d->cine && cg_guide_rect(d->cine, &r)) {   /* letterbox: top line; pillarbox (4:3): left line */
+        int at = r.x > 0 ? (r.y + r.h / 2 + 3) * CD_W + r.x : r.y * CD_W + r.x + r.w / 2 + 3;
+        if (fb[at] != CD_WHITE) return 0;
+    }
+    if (d->social && cg_guide_rect(d->social, &r) && fb[(r.y + r.h / 2 + 3) * CD_W + r.x] != CD_YELLOW) return 0;
+    return 1;
+}
+
+/* One 10 ms check (keeper; also called by the Unicorn test). */
+__attribute__((used)) void hud_fast(uint32_t now)
+{
+    volatile struct hud_state *s = S;
+    (void)now;
+    volatile uint16_t *fb = (volatile uint16_t *)(uintptr_t)s->plane_va;
+    s->fast_ticks++;
+    if (!fb || s->busy || !s->on) return;
+    const volatile hud_desc_t *d = &s->drawn;
+    if (!(d->frame_t | d->status | d->thirds | d->cross | d->cine | d->social)) return;
+    if (drawn_intact(fb, d)) return;
+    draw_desc(fb, d, 0);
+    s->wipes++;
+}
+
+/* Every 10 s for the first 2 minutes after ON or after a recording starts: "hud_wipes <wipes:16><checks:16>". */
+static void wipe_log(volatile struct hud_state *s, uint32_t now)
+{
+    if (!s->win_left) return;
+    if (!s->win_ms) { s->win_ms = now ? now : 1u; s->wipes = s->fast_ticks = 0u; return; }
+    if (now - s->win_ms < 10000u) return;
+    uint32_t w = s->wipes > 0xffffu ? 0xffffu : s->wipes, t = s->fast_ticks > 0xffffu ? 0xffffu : s->fast_ticks;
+    cs_log(HUD_LOG, s->rec ? "hud_wipes_rec" : "hud_wipes", (w << 16) | t);
+    s->win_ms = now ? now : 1u;
+    s->wipes = s->fast_ticks = 0u;
+    s->win_left--;
+}
+
 __attribute__((used)) void hud_step(uint32_t now)
 {
     volatile struct hud_state *s = S;
@@ -305,13 +366,14 @@ __attribute__((used)) void hud_step(uint32_t now)
         uint32_t r = is_rec(0u, 0u) ? 1u : 0u;
         if (r != s->rec) {
             s->rec = r;
-            if (r) s->rec_since = now;
+            if (r) { s->rec_since = now; s->win_left = 12u; s->win_ms = 0u; }
             cs_log(HUD_LOG, "hud_rec", r);
         }
     } else if ((!CFG(CFG_RECQ) || !s->q_ok) && s->rec) {
         s->rec = 0u;
         cs_log(HUD_LOG, "hud_rec", 0u);
     }
+    wipe_log(s, now);
     if (!fb) return;
 
     /* 3. Sony menu / playback on the plane: stop drawing, forget what was drawn (Sony painted over it). */
@@ -383,9 +445,12 @@ static void hud_keeper(void)
     volatile struct hud_state *s = S;
     uint32_t all[2] = { 0xffffffffu, 0xffffffffu };
     cs_sc6(CS_NR_RTSIGMASK, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0);
+    uint32_t last = 0u;
     while (s->magic == HUD_MAGIC && s->on) {
-        hud_step(cs_now_ms());
-        cs_sleep_ms(50);
+        uint32_t now = cs_now_ms();
+        if (!last || now - last >= 50u) { hud_step(now); last = now ? now : 1u; }
+        else hud_fast(now);
+        cs_sleep_ms(10);
     }
     s->keeper = 0u;
     __sync_synchronize();
@@ -442,6 +507,7 @@ __attribute__((used)) void hud_life(int on)
     if (!s->fs_ro) s->fs_ro = cs_map_pa(FS_SHM_PA, 0x1000u, 1);
     s->rec = 0u;
     s->last_q_ms = s->last_scan_ms = s->last_mode_ms = 0u;
+    s->win_left = 12u; s->win_ms = 0u;
     s->on = 1u;
     __sync_synchronize();
     cs_log(HUD_LOG, "hud_on", ((uint32_t)CFG(CFG_FRAME) << 28) | ((uint32_t)CFG(CFG_BLINK) << 24) |

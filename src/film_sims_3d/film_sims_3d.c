@@ -1017,7 +1017,23 @@ static int append_uint(char *buf, int n, uint32_t v) {
     return n;
 }
 
+/* Follow the plane the camera shows NOW (2026-12-16, user: ON in movie, dial to photo = no banner, because the
+ * plane was only chosen at ON and the banner kept going into the movie plane, which is no longer shown).
+ * Re-scans /proc/self/maps; when the target moved, wipes our banner from the plane we leave (osd_ok-checked) and
+ * returns 1. Called before every draw and every 500 ms by the keeper. */
+static int follow_osd(volatile struct fs3d_state *s) {
+    uint32_t a = s->osd_a, b = s->osd_b;
+    find_osd_maps(s, 0);
+    uint32_t na = s->osd_a, nb = s->osd_b;
+    if (na == a && nb == b) return 0;
+    if (a && a != na && a != nb) render_banner_to(a, "", 1);
+    if (b && b != na && b != nb) render_banner_to(b, "", 1);
+    log_line("osd_follow", s->osd_pa);
+    return 1;
+}
+
 static void draw_banner(volatile struct fs3d_state *s) {
+    follow_osd(s);
     if (s->idx >= FS3D_TOTAL_SLOTS) return;
     const char *name = "STOCK (OFF)";
     if (s->idx > 0u) {
@@ -1100,7 +1116,15 @@ static void fs3d_keeper(void) {
     uint32_t all[2] = {0xffffffffu, 0xffffffffu};
     sc6(175, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0); /* process signals never land on this thread */
     for (;;) {
+        uint32_t scan = 0u;
         while (keeper_should_run(s)) {
+            if (++scan >= 10u) {            /* every 500 ms: did the camera switch planes (movie <-> photo)? */
+                scan = 0u;
+                if (follow_osd(s)) {
+                    draw_banner(s);
+                    if (!keeper_should_run(s)) clear_banner(s);
+                }
+            }
             if (!banner_intact(s->osd_a) || !banner_intact(s->osd_b)) {
                 draw_banner(s);
                 if (!keeper_should_run(s)) clear_banner(s); /* disarmed while drawing */
@@ -1120,7 +1144,7 @@ static void fs3d_keeper(void) {
 }
 
 static void keeper_start(volatile struct fs3d_state *s) {
-    if (!s->osd_a && !s->osd_b) return;
+    /* Runs even with no plane yet: follow_osd() picks one up when the camera shows it. */
     if (!s->kstack) {
         long m = sc6(192, 0, (long)KEEPER_STACK, 3 /* RW */, 0x22 /* PRIVATE|ANON */, -1, 0);
         if (m < 0 && m > -4096) { log_line("keeper_nomem", (uint32_t)(-m)); return; }

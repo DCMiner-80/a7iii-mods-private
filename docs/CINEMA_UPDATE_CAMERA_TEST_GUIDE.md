@@ -3,7 +3,8 @@
 EXPERIMENTAL pack from branch `cinema-update`. Everything is RAM-only; a battery pull (10–15 s) always returns the
 camera to stock. Run the steps in order and stop at the first failure. Nothing is installed automatically.
 
-Pack: `experimental/cinema_update/` — `MLV2.TAR bfb0d4c8…`, `libJit.so 040aa1e6…` (HUD with "On + mode", 2026-12-16).
+Pack: `experimental/cinema_update/` — `MLV2.TAR da68a6ba…`, `libJit.so 3e2a9d4c…` (2026-12-16: HUD "On + mode" + 10 ms wipe follower; Recipe Lab and
+Film Sims 3D follow the movie/photo plane switch; experimental copies in `components/experimental/`).
 Mods in it: Pro 422 Advanced, Cinema HUD, Film Sims 3D, Recipe Lab, Arri Curves, Full Touch Menu,
 Remove NTSC/PAL Banner, 6K 24p/30p, Mods Tab Look. (Pro 422 Bitrate is replaced by Pro 422 Advanced.)
 
@@ -83,3 +84,13 @@ Turn Cinema HUD OFF: everything it drew must disappear. Turn it ON/OFF 5 times q
 2. Pull the battery 10–15 s.
 
 Report for each step: pass / fail / what you saw, plus the clips' file names.
+
+## 5. Fixes from the 2026-12-16 run
+
+1. **HUD blinking** (frame, status, thirds all blinked): the HUD now checks its pixels every 10 ms and redraws as soon
+   as Sony wipes them. Look at standby and recording: steady, faint flicker, or still blinking? `cinema_hud.log` has
+   `hud_wipes` / `hud_wipes_rec` every 10 s for 2 minutes (`<redraws:16><checks:16>`, ~1000 checks = 10 ms works).
+2. **Recipe Lab / Film Sims 3D banner after movie -> photo**: turn the mod ON in movie (banner shows), turn the dial to
+   photo. The banner must appear in photo within about half a second, and a d-pad press must keep it there. Then back
+   to movie: press a d-pad key, the banner must show in movie again. Logs: `osd_follow`.
+

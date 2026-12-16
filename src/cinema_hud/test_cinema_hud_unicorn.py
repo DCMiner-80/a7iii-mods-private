@@ -125,6 +125,7 @@ class Cam:
         self.files = {}
         self.next_fd = 10
         self.bad_writes = []
+        self.osd_writes = 0
         self.now_ms = 0
         uc.hook_add(UC_HOOK_INTR, self._svc)
         uc.hook_add(UC_HOOK_CODE, self._code, begin=ISREC, end=ISREC + 1)
@@ -174,6 +175,8 @@ class Cam:
               ANON_BASE <= addr < ANON_BASE + 0x20000)
         if not ok:
             self.bad_writes.append(addr)
+        if OSD_VA <= addr < OSD_VA + OSD_BYTES:
+            self.osd_writes += 1
 
     def _code(self, uc, addr, size, ud):
         self.isrec_calls += 1
@@ -270,6 +273,10 @@ class Cam:
 
     def off(self):
         self.call(self.off_off & ~1, 0)
+
+    def fast(self, now):
+        self.now_ms = now
+        self.call(SYMS["symbols"]["hud_fast"], now)
 
     def step(self, now):
         self.now_ms = now
@@ -730,6 +737,81 @@ class T(unittest.TestCase):
         c.step(2000)
         self.assertEqual(c.status_text(), "STBY  4K 24p 100M")
         self.assertIn("hud_mode 0006030e", c.log)
+
+
+    # ---- wipe follower (camera 2026-12-16: Sony repaints the plane, everything blinked) ----
+    def test_36_wipe_follow_restores_every_combination(self):
+        combos = [dict(FRAME=f, CINE=cn, SOCIAL=so, THIRDS=th, CROSS=cr, STATUS=st)
+                  for f in (1, 2, 3) for cn in (0, 1, 2, 3) for so in (0, 1, 2, 3)
+                  for th, cr, st in ((1, 1, 1), (0, 0, 0), (1, 0, 1))]
+        for kw in combos:
+            c = Cam(cfg(**kw))
+            c.on()
+            c.rec = 1
+            c.step(0)
+            c.step(100)
+            want = c.plane()
+            c.osd_writes = 0
+            for t in (110, 120, 130):
+                c.fast(t)
+            self.assertEqual(c.osd_writes, 0, f"intact: nothing written {kw}")
+            c.fill_plane(0)                          # Sony wipes the whole plane
+            c.fast(140)
+            self.assertEqual(c.plane(), want, f"wipe: exact redraw {kw}")
+            c.osd_writes = 0
+            c.fast(150)
+            self.assertEqual(c.osd_writes, 0, f"after redraw: intact again {kw}")
+            self.assertFalse(c.bad_writes)
+
+    def test_37_each_element_alone_is_followed(self):
+        for kw in (dict(FRAME=3), dict(CINE=3), dict(SOCIAL=3), dict(THIRDS=1), dict(CROSS=1), dict(STATUS=1)):
+            base = dict(FRAME=0, STATUS=0)
+            base.update(kw)
+            c = Cam(cfg(**base))
+            c.on()
+            c.rec = 1
+            c.step(0)
+            want = c.plane()
+            self.assertNotEqual(want, b"\0" * OSD_BYTES, kw)
+            c.fill_plane(0)
+            c.fast(10)
+            self.assertEqual(c.plane(), want, kw)
+
+    def test_38_no_redraw_behind_menu_or_when_off(self):
+        c = Cam(cfg(THIRDS=1))
+        c.on()
+        c.step(0)
+        c.fill_plane(0x123f)                         # Sony menu
+        c.step(50)                                   # busy detected, drawn forgotten
+        c.osd_writes = 0
+        c.fast(60)
+        self.assertEqual(c.osd_writes, 0)
+        c.fill_plane(0)
+        c.step(100)                                  # menu gone: normal step draws again
+        c.off()
+        c.fill_plane(0)
+        c.osd_writes = 0
+        c.fast(200)
+        self.assertEqual(c.osd_writes, 0, "OFF: nothing redrawn")
+
+    def test_39_wipe_counter_logged(self):
+        c = Cam(cfg(THIRDS=1))
+        c.on()
+        c.step(1)
+        t = 1
+        for i in range(1100):                        # ~11 s of 10 ms checks, Sony wipes every 4th
+            t += 10
+            if i % 4 == 0:
+                c.fill_plane(0)
+            if i % 5 == 0:
+                c.step(t)
+            else:
+                c.fast(t)
+        lines = [l for l in c.log if l.startswith("hud_wipes ")]
+        self.assertEqual(len(lines), 1, c.log)
+        v = int(lines[0].split()[1], 16)
+        self.assertGreater(v >> 16, 100)             # wipes redrawn in the window
+        self.assertGreater(v & 0xffff, 700)          # 10 ms checks in the window
 
 
 if __name__ == "__main__":

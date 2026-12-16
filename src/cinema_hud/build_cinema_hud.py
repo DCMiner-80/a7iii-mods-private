@@ -35,7 +35,7 @@ SUBMENU = [
     "Status Line:2:Off|On|On + mode",
     "Rec Detect:1:Off|Sony query",
 ]
-EXPORTS = ["hud_life", "hud_cfg", "hud_step", "hud_vu_api", "__smod_bss"]
+EXPORTS = ["hud_life", "hud_cfg", "hud_step", "hud_fast", "hud_vu_api", "__smod_bss"]
 
 
 def run(cmd, cwd=None):
