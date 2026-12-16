@@ -326,3 +326,8 @@ Sony's update rate, with only every other render wiping the buffer we watch. A f
 2. If there is no second buffer: hook the GPU submit path (GOT slot of `ioctl` in libObj, `0x126d604`) in a
    logging-only diagnostic to find the frame-done ioctl, then draw right after it. Larger and riskier.
 3. Native alternative today: Sony's own Grid Line and Marker Display (centre, aspect markers) are steady.
+
+**Probe built (2026-12-16):** `research/tenbit/osdbuf_probe/` (outside this repo). `osd` samples the plane im.elf
+maps; `osdnb` adds the two `0x96000` neighbours. PROT_READ `/dev/mem` maps only, unmapped before returning, 2.5 s
+budget; Unicorn 10/10 with read-only fake maps. Not run on the camera yet.
+
