@@ -23,6 +23,7 @@
 ## 2. Open issues (fix these before new features)
 
 1. **Picture Effect from the camera menu + an active Film Sims 3D look** is not guarded (the RL-side guard is done). Needs a verified way to read the camera's PE setting from FS3D. Known crash class: PE recipes under a locked FS3D look (§4.36).
+2. **Movie-mode overlays blink** (Cinema HUD, RL/FS3D movie banner): Sony redraws the plane in place. Handoff: [`HANDOFF_OSD_BLINK.md`](HANDOFF_OSD_BLINK.md).
 2. **Menu Touch inside the MODS tab** doesn't work. Trace and status in `HANDOFF_MENU_TOUCH.md`.
 3. **Pro 422 clip C0009** (2026-12-08) recorded stock 8-bit with only `p422_on` in the log. Cause unknown; not reproduced since.
 4. Pro 422 not tested: long takes, heat, card stalls at 200 Mb/s, audio sync.
