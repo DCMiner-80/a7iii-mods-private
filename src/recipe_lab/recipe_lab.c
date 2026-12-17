@@ -91,11 +91,16 @@ struct rl_state {
     uint32_t own_pa[4];   /* own /dev/mem OSD maps: PA ... */
     uint32_t own_va[4];   /* ... and VA (0 = free slot); made once, never unmapped */
     uint32_t fs_ro;       /* read-only /dev/mem map of Film Sims 3D's SHM page (PE guard), never unmapped */
+    uint32_t pr_ok;       /* 1 = libObj.so GraphicsEngine::postRender holds 4.04 bytes */
+    uint32_t gfxeng;      /* GraphicsEngine* where we registered postRender callback */
+    uint32_t prev_pr_cb;  /* chained previous postRender callback (0 if none) */
+    uint32_t pr_in_chain; /* 1 while rl_post_render_cb is linked in the postRender chain */
 };
 
 _Static_assert(sizeof(struct rl_state) <= 576, "rl_state must fit --bss 576 (build script)");
 extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define RL_STATE ((volatile struct rl_state *)__smod_bss)
+extern const uint32_t rl_obj_api[] __attribute__((visibility("hidden")));
 
 extern uint32_t rl_original_event_push(void *mgr, void *ev, uint32_t notify)
     __attribute__((visibility("hidden")));
@@ -548,11 +553,55 @@ static int append_uint(char *buf, int n, uint32_t v) {
     return n;
 }
 
-static void draw_banner(volatile struct rl_state *s) {
-    if (s->idx >= RL_NUM_RECIPES) return;
+/* ---------------- GPU postRender banner (movie mode: zero blink, zero /dev/mem writes) ---------------- */
+#define GFXENG_POST_CB_OFF  0x22cu
+#define GFXENG_POST_EN_OFF  0x231u
+#define CANVAS_IN_SCENE_OFF 0x404u
+
+typedef struct { uint8_t r, g, b, a; } rl_gpu_color_t;
+typedef struct { int16_t x, y, w, h; } rl_gpu_rect_t;
+
+static const uint8_t RL_POSTRENDER_FP[16] = {
+    0x90, 0xf8, 0x31, 0x32, 0xb0, 0xb5, 0x05, 0x46,
+    0x00, 0xaf, 0x9b, 0xb1, 0xd0, 0xf8, 0x2c, 0x32
+};
+
+static uint32_t pr_fingerprint_ok(void) {
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(rl_obj_api[1] & ~1u);
+    for (int i = 0; i < 16; i++)
+        if (p[i] != RL_POSTRENDER_FP[i]) return 0u;
+    return 1u;
+}
+
+static int use_gpu_banner(volatile struct rl_state *s) {
+    return s->pr_ok && s->gfxeng && s->osd_pa != 0u && s->osd_pa != OSD_A_PA;
+}
+
+static void gpu_fill_rect(void *canvas, int x, int y, int w, int h, const rl_gpu_color_t *col) {
+    if (w <= 0 || h <= 0) return;
+    rl_gpu_rect_t r = { (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h };
+    void (*fn)(void *, const rl_gpu_color_t *, const rl_gpu_rect_t *) =
+        (void (*)(void *, const rl_gpu_color_t *, const rl_gpu_rect_t *))rl_obj_api[6];
+    fn(canvas, col, &r);
+}
+
+static void gpu_draw_char_2x(void *canvas, int x, int y, char c, const rl_gpu_color_t *col) {
+    const uint8_t *g = glyph5x7(c);
+    for (int cx = 0; cx < 5; cx++) {
+        uint8_t bits = g[cx];
+        int ry = 0;
+        while (ry < 7) {
+            if (!((bits >> ry) & 1u)) { ry++; continue; }
+            int start = ry;
+            while (ry < 7 && ((bits >> ry) & 1u)) ry++;
+            gpu_fill_rect(canvas, x + cx * 2, y + start * 2, 2, (ry - start) * 2, col);
+        }
+    }
+}
+
+static void format_banner(volatile struct rl_state *s, char *msg) {
     const RecipeEntry *r = &RL_RECIPES[s->idx];
     const char *grp = RL_GROUP_NAMES[r->group];
-    char msg[52];
     int n = 0;
     msg[n++] = '<'; msg[n++] = ' ';
     msg[n++] = '[';
@@ -565,11 +614,103 @@ static void draw_banner(volatile struct rl_state *s) {
     n = append_uint(msg, n, RL_NUM_RECIPES);
     msg[n++] = ')'; msg[n++] = ' '; msg[n++] = '>';
     msg[n] = '\0';
+}
+
+/* Chained Sony GraphicsEngine::postRender callback (hidden so &rl_post_render_cb is pure PC-relative). */
+__attribute__((used))
+void rl_post_render_cb(void) {
+    volatile struct rl_state *s = RL_STATE;
+    uint32_t prev = s->prev_pr_cb;
+    if (prev) ((void (*)(void))prev)();
+    if (s->magic != RL_MAGIC || !s->armed || !use_gpu_banner(s) || s->idx >= RL_NUM_RECIPES) return;
+
+    void *(*get_canvas)(void) = (void *(*)(void))rl_obj_api[2];
+    void *canvas = get_canvas();
+    if (!canvas) return;
+
+    uint8_t in_scene = (*(const volatile uint8_t *)((const uint8_t *)canvas + CANVAS_IN_SCENE_OFF)) & 1u;
+    void (*set_scissor)(int16_t, int16_t, uint16_t, uint16_t) =
+        (void (*)(int16_t, int16_t, uint16_t, uint16_t))rl_obj_api[3];
+    void (*begin_scene)(const void *) = (void (*)(const void *))rl_obj_api[4];
+    void (*end_scene)(void) = (void (*)(void))rl_obj_api[5];
+
+    set_scissor(0, 0, OSD_W, OSD_H);
+    if (!in_scene) begin_scene((const void *)0);
+
+    const rl_gpu_color_t bg = { 0x11u, 0x11u, 0x22u, 0xccu };
+    const rl_gpu_color_t accent = { 0xffu, 0xccu, 0x22u, 0xffu };
+    const rl_gpu_color_t white = { 0xffu, 0xffu, 0xffu, 0xffu };
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)BANNER_Y, (int)BANNER_W, (int)BANNER_H, &bg);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)BANNER_Y, (int)BANNER_W, 1, &accent);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)(BANNER_Y + BANNER_H - 1u), (int)BANNER_W, 1, &accent);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)(BANNER_Y + 1u), 1, (int)(BANNER_H - 2u), &accent);
+    gpu_fill_rect(canvas, (int)(BANNER_X + BANNER_W - 1u), (int)(BANNER_Y + 1u), 1, (int)(BANNER_H - 2u), &accent);
+
+    char msg[52];
+    format_banner(s, msg);
+    uint32_t len = 0u;
+    while (msg[len]) len++;
+    uint32_t tw = len * 12u;
+    int sx = (int)(BANNER_X + (BANNER_W > tw ? (BANNER_W - tw) / 2u : 4u));
+    int sy = (int)(BANNER_Y + 7u);
+    for (uint32_t i = 0u; i < len && sx + 10 < (int)(BANNER_X + BANNER_W); i++, sx += 12) {
+        const rl_gpu_color_t *col =
+            (msg[i] == '<' || msg[i] == '>' || msg[i] == '[' || msg[i] == ']') ? &accent : &white;
+        gpu_draw_char_2x(canvas, sx, sy, msg[i], col);
+    }
+
+    if (!in_scene) end_scene();
+}
+
+static void pr_register(volatile struct rl_state *s) {
+    if (!s->pr_ok) return;
+    void *(*get_inst)(void) = (void *(*)(void))rl_obj_api[0];
+    uint8_t *ge = (uint8_t *)get_inst();
+    if (!ge) return;
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&rl_post_render_cb;
+    s->gfxeng = (uint32_t)(uintptr_t)ge;
+    if (!s->pr_in_chain) {
+        uint32_t cur = *cb_slot;
+        if (cur != my_cb) {
+            s->prev_pr_cb = cur;
+            __sync_synchronize();
+            *cb_slot = my_cb;
+        }
+        s->pr_in_chain = 1u;
+    }
+    __sync_synchronize();
+    *en_slot = 1u;
+}
+
+static void pr_unregister(volatile struct rl_state *s) {
+    if (!s->gfxeng || !s->pr_in_chain) return;
+    uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&rl_post_render_cb;
+    if (*cb_slot == my_cb) {
+        uint32_t prev = s->prev_pr_cb;
+        if (!prev) *en_slot = 0u;
+        __sync_synchronize();
+        *cb_slot = prev;
+        s->prev_pr_cb = 0u;
+        s->pr_in_chain = 0u;
+    }
+}
+
+static void draw_banner(volatile struct rl_state *s) {
+    if (s->idx >= RL_NUM_RECIPES) return;
+    if (use_gpu_banner(s)) return;
+    char msg[52];
+    format_banner(s, msg);
     render_banner_to(s->osd_a, msg, 0);
     render_banner_to(s->osd_b, msg, 0);
 }
 
 static void clear_banner(volatile struct rl_state *s) {
+    if (use_gpu_banner(s)) return;
     render_banner_to(s->osd_a, "", 1);
     render_banner_to(s->osd_b, "", 1);
 }
@@ -615,7 +756,7 @@ static void rl_keeper(void) {
     sc6(175, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0); /* process signals never land on this thread */
     for (;;) {
         while (keeper_should_run(s)) {
-            if (!banner_intact(s->osd_a) || !banner_intact(s->osd_b)) {
+            if (!use_gpu_banner(s) && (!banner_intact(s->osd_a) || !banner_intact(s->osd_b))) {
                 draw_banner(s);
                 if (!keeper_should_run(s)) clear_banner(s); /* disarmed while drawing */
             }
@@ -763,6 +904,8 @@ void rl_life(int on) {
     if (!on) {
         uint32_t was_armed = s->armed;
         s->armed = 0u;
+        __sync_synchronize();
+        pr_unregister(s);
         keeper_wait(s);
         if (was_armed) {
             /* Locked mods already cleared their banner; only an armed one draws, and then re-finds which
@@ -786,6 +929,8 @@ void rl_life(int on) {
     s->idx = pe_guard(s, init_idx, 1);
     s->idle = 0u;
     s->mode_evt = 0u;
+    if (!s->pr_ok) s->pr_ok = pr_fingerprint_ok();
+    pr_register(s);
     find_osd_maps(s, 1);
     log_line("osd", s->osd_a);       /* own /dev/mem map of the shown plane (0 = none) */
     log_line("osd_pa", s->osd_pa);

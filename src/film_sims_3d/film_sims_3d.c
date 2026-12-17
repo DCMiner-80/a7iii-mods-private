@@ -92,11 +92,16 @@ struct fs3d_state {
     uint32_t stock_vt_b[24];
     uint32_t stock_ec[ZVP_COLOR_EC_DIR_CNT];
     uint32_t pe_block;    /* look held in BYPASS: Recipe Lab has a Picture Effect recipe set */
+    uint32_t pr_ok;       /* 1 = libObj.so GraphicsEngine::postRender holds 4.04 bytes */
+    uint32_t gfxeng;      /* GraphicsEngine* where we registered postRender callback */
+    uint32_t prev_pr_cb;  /* chained previous postRender callback (0 if none) */
+    uint32_t pr_in_chain; /* 1 while fs3d_post_render_cb is linked in the postRender chain */
 };
 
-_Static_assert(sizeof(struct fs3d_state) <= 576, "fs3d_state must fit --bss 576 (build_film_sims_3d.py)");
+_Static_assert(sizeof(struct fs3d_state) <= 640, "fs3d_state must fit --bss 640 (build_film_sims_3d.py)");
 extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define FS3D_STATE ((volatile struct fs3d_state *)__smod_bss)
+extern const uint32_t fs3d_obj_api[] __attribute__((visibility("hidden")));
 
 /* clone(CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM) running entry() on stack_top (trampoline .S). */
 extern long fs3d_spawn_thread(void (*entry)(void), uint32_t stack_top)
@@ -1074,14 +1079,58 @@ static int append_uint(char *buf, int n, uint32_t v) {
     return n;
 }
 
-static void draw_banner(volatile struct fs3d_state *s) {
-    if (s->idx >= FS3D_TOTAL_SLOTS) return;
+/* ---------------- GPU postRender banner (movie mode: zero blink, zero /dev/mem writes) ---------------- */
+#define GFXENG_POST_CB_OFF  0x22cu
+#define GFXENG_POST_EN_OFF  0x231u
+#define CANVAS_IN_SCENE_OFF 0x404u
+
+typedef struct { uint8_t r, g, b, a; } fs3d_gpu_color_t;
+typedef struct { int16_t x, y, w, h; } fs3d_gpu_rect_t;
+
+static const uint8_t FS3D_POSTRENDER_FP[16] = {
+    0x90, 0xf8, 0x31, 0x32, 0xb0, 0xb5, 0x05, 0x46,
+    0x00, 0xaf, 0x9b, 0xb1, 0xd0, 0xf8, 0x2c, 0x32
+};
+
+static uint32_t pr_fingerprint_ok(void) {
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(fs3d_obj_api[1] & ~1u);
+    for (int i = 0; i < 16; i++)
+        if (p[i] != FS3D_POSTRENDER_FP[i]) return 0u;
+    return 1u;
+}
+
+static int use_gpu_banner(volatile struct fs3d_state *s) {
+    return s->pr_ok && s->gfxeng && s->osd_pa != 0u && s->osd_pa != OSD_A_PA;
+}
+
+static void gpu_fill_rect(void *canvas, int x, int y, int w, int h, const fs3d_gpu_color_t *col) {
+    if (w <= 0 || h <= 0) return;
+    fs3d_gpu_rect_t r = { (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h };
+    void (*fn)(void *, const fs3d_gpu_color_t *, const fs3d_gpu_rect_t *) =
+        (void (*)(void *, const fs3d_gpu_color_t *, const fs3d_gpu_rect_t *))fs3d_obj_api[6];
+    fn(canvas, col, &r);
+}
+
+static void gpu_draw_char_2x(void *canvas, int x, int y, char c, const fs3d_gpu_color_t *col) {
+    const uint8_t *g = glyph5x7(c);
+    for (int cx = 0; cx < 5; cx++) {
+        uint8_t bits = g[cx];
+        int ry = 0;
+        while (ry < 7) {
+            if (!((bits >> ry) & 1u)) { ry++; continue; }
+            int start = ry;
+            while (ry < 7 && ((bits >> ry) & 1u)) ry++;
+            gpu_fill_rect(canvas, x + cx * 2, y + start * 2, 2, (ry - start) * 2, col);
+        }
+    }
+}
+
+static void format_banner(volatile struct fs3d_state *s, char *msg) {
     const char *name = "STOCK (OFF)";
     if (s->idx > 0u) {
         const uint8_t *e = g_zvp_zplook_default_blob + ZPLOOK_HDR_BYTES + (s->idx - 1u) * ZPLOOK_ENTRY_BYTES;
         name = (const char *)(e + 32u);
     }
-    char msg[52];
     int n = 0;
     msg[n++] = '<'; msg[n++] = ' ';
     msg[n++] = '['; msg[n++] = '3'; msg[n++] = 'D'; msg[n++] = ' ';
@@ -1108,11 +1157,103 @@ static void draw_banner(volatile struct fs3d_state *s) {
         msg[n++] = ')';
         msg[n] = '\0';
     }
+}
+
+/* Chained Sony GraphicsEngine::postRender callback (hidden so &fs3d_post_render_cb is pure PC-relative). */
+__attribute__((used))
+void fs3d_post_render_cb(void) {
+    volatile struct fs3d_state *s = FS3D_STATE;
+    uint32_t prev = s->prev_pr_cb;
+    if (prev) ((void (*)(void))prev)();
+    if (s->magic != FS3D_MAGIC || !s->armed || !use_gpu_banner(s) || s->idx >= FS3D_TOTAL_SLOTS) return;
+
+    void *(*get_canvas)(void) = (void *(*)(void))fs3d_obj_api[2];
+    void *canvas = get_canvas();
+    if (!canvas) return;
+
+    uint8_t in_scene = (*(const volatile uint8_t *)((const uint8_t *)canvas + CANVAS_IN_SCENE_OFF)) & 1u;
+    void (*set_scissor)(int16_t, int16_t, uint16_t, uint16_t) =
+        (void (*)(int16_t, int16_t, uint16_t, uint16_t))fs3d_obj_api[3];
+    void (*begin_scene)(const void *) = (void (*)(const void *))fs3d_obj_api[4];
+    void (*end_scene)(void) = (void (*)(void))fs3d_obj_api[5];
+
+    set_scissor(0, 0, OSD_W, OSD_H);
+    if (!in_scene) begin_scene((const void *)0);
+
+    const fs3d_gpu_color_t bg = { 0x11u, 0x11u, 0x22u, 0xccu };
+    const fs3d_gpu_color_t accent = { 0x22u, 0xccu, 0xffu, 0xccu };
+    const fs3d_gpu_color_t white = { 0xffu, 0xffu, 0xffu, 0xffu };
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)BANNER_Y, (int)BANNER_W, (int)BANNER_H, &bg);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)BANNER_Y, (int)BANNER_W, 1, &accent);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)(BANNER_Y + BANNER_H - 1u), (int)BANNER_W, 1, &accent);
+    gpu_fill_rect(canvas, (int)BANNER_X, (int)(BANNER_Y + 1u), 1, (int)(BANNER_H - 2u), &accent);
+    gpu_fill_rect(canvas, (int)(BANNER_X + BANNER_W - 1u), (int)(BANNER_Y + 1u), 1, (int)(BANNER_H - 2u), &accent);
+
+    char msg[52];
+    format_banner(s, msg);
+    uint32_t len = 0u;
+    while (msg[len]) len++;
+    uint32_t tw = len * 12u;
+    int sx = (int)(BANNER_X + (BANNER_W > tw ? (BANNER_W - tw) / 2u : 4u));
+    int sy = (int)(BANNER_Y + 7u);
+    for (uint32_t i = 0u; i < len && sx + 10 < (int)(BANNER_X + BANNER_W); i++, sx += 12) {
+        const fs3d_gpu_color_t *col =
+            (msg[i] == '<' || msg[i] == '>' || msg[i] == '[' || msg[i] == ']') ? &accent : &white;
+        gpu_draw_char_2x(canvas, sx, sy, msg[i], col);
+    }
+
+    if (!in_scene) end_scene();
+}
+
+static void pr_register(volatile struct fs3d_state *s) {
+    if (!s->pr_ok) return;
+    void *(*get_inst)(void) = (void *(*)(void))fs3d_obj_api[0];
+    uint8_t *ge = (uint8_t *)get_inst();
+    if (!ge) return;
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&fs3d_post_render_cb;
+    s->gfxeng = (uint32_t)(uintptr_t)ge;
+    if (!s->pr_in_chain) {
+        uint32_t cur = *cb_slot;
+        if (cur != my_cb) {
+            s->prev_pr_cb = cur;
+            __sync_synchronize();
+            *cb_slot = my_cb;
+        }
+        s->pr_in_chain = 1u;
+    }
+    __sync_synchronize();
+    *en_slot = 1u;
+}
+
+static void pr_unregister(volatile struct fs3d_state *s) {
+    if (!s->gfxeng || !s->pr_in_chain) return;
+    uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&fs3d_post_render_cb;
+    if (*cb_slot == my_cb) {
+        uint32_t prev = s->prev_pr_cb;
+        if (!prev) *en_slot = 0u;
+        __sync_synchronize();
+        *cb_slot = prev;
+        s->prev_pr_cb = 0u;
+        s->pr_in_chain = 0u;
+    }
+}
+
+static void draw_banner(volatile struct fs3d_state *s) {
+    if (s->idx >= FS3D_TOTAL_SLOTS) return;
+    if (use_gpu_banner(s)) return; /* Movie mode: GPU postRender draws atomically (zero blink, zero /dev/mem writes) */
+    char msg[52];
+    format_banner(s, msg);
     render_banner_to(s->osd_a, msg, 0);
     render_banner_to(s->osd_b, msg, 0);
 }
 
 static void clear_banner(volatile struct fs3d_state *s) {
+    if (use_gpu_banner(s)) return;
     render_banner_to(s->osd_a, "", 1);
     render_banner_to(s->osd_b, "", 1);
 }
@@ -1158,7 +1299,7 @@ static void fs3d_keeper(void) {
     sc6(175, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0); /* process signals never land on this thread */
     for (;;) {
         while (keeper_should_run(s)) {
-            if (!banner_intact(s->osd_a) || !banner_intact(s->osd_b)) {
+            if (!use_gpu_banner(s) && (!banner_intact(s->osd_a) || !banner_intact(s->osd_b))) {
                 draw_banner(s);
                 if (!keeper_should_run(s)) clear_banner(s); /* disarmed while drawing */
             }
@@ -1304,6 +1445,7 @@ void fs3d_life(int on) {
         s->armed = 0u;
         s->is_on = 0u;
         __sync_synchronize();
+        pr_unregister(s);
         apply_3d_look(0u); /* Clean bypass when toggled OFF in menu; the watchdog unhooks once stock is back */
         keeper_wait(s);
         if (was_armed) {
@@ -1327,6 +1469,8 @@ void fs3d_life(int on) {
     s->mode_evt = 0u;
     s->tripped = 0u;      /* a new ON may re-hook, but only through the full install / quiet checks */
     s->is_on = 1u;
+    if (!s->pr_ok) s->pr_ok = pr_fingerprint_ok();
+    pr_register(s);
     find_osd_maps(s, 1);
     log_line("osd", s->osd_a);       /* own /dev/mem map of the shown plane (0 = none) */
     log_line("osd_pa", s->osd_pa);

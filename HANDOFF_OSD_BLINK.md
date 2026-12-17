@@ -129,11 +129,20 @@ Recipe Lab's movie banner uses the same approach (`src/recipe_lab/recipe_lab.c:6
      - Any external CPU write to `0xfe33a000` is wiped by `0x73a100`. Also explains why `dmp_wait_irq` (`0x73a330`) missed
        10–15 wipes: `dmp_wait_irq(1)` fires before Display Transfer, and `w <= 31 || h <= 31` takes a CPU blit (`0x7395e0`).
        `0x73a7c0` (`ioctl 0xc004820d`) is only the GPU worker idle-wait (`wait_for_completion`), not a render-done ioctl.
-   - **SOLUTION #1 (HOLY GRAIL — 100% ZERO-BLINK BY CONSTRUCTION, ZERO `.text` HOOKS NEEDED): `GraphicsEngine::postRender` (`0x5e1426`) + `GraphicsContext3DOGL::fillRect` (`0x812344`) — BUILT & READY FOR CAMERA TEST (2026-12-17).**
-     - Built into `CinemaHUD.mod` (`5,604 B`, `aab0d6e1…`, `hooks []`, 8 RLC1 relocs, **11/11 Unicorn PASS**, zero
-       `/dev/mem` writes — mapped `PROT_READ` only for `overlay_busy`).
-     - Experimental pack rebuilt: `experimental/cinema_update/MLV2.TAR` (`d5c3b97b…`), `libJit.so` (`c5e175c4…`);
-       production pack (`128439d9…` / `9275ed72…`) untouched.
+   - **SOLUTION #1 (HOLY GRAIL — 100% ZERO-BLINK BY CONSTRUCTION, ZERO `.text` HOOKS NEEDED): `GraphicsEngine::postRender` (`0x5e1426`) + `GraphicsContext3DOGL::fillRect` (`0x812344`) — CAMERA-VERIFIED SOLVED (2026-12-17)!**
+     - **Camera result (owner, 2026-12-17):** Cinema HUD red frame and social guides are **100% steady — zero blink!**
+     - **Ported to all 3 overlay mods with cycle-proof callback chaining on `gfxeng + 0x22c` / `+0x231`** (each mod
+       tracks `pr_in_chain` + `prev_pr_cb`, forwards unconditionally to `prev_pr_cb`, and pops only when head of chain;
+       all 3 mods can run simultaneously in any ON/OFF order with zero conflicts):
+       - `components/experimental/CinemaHUD.mod` (`5,492 B`, `ab8b92f7…`, 0 hooks, **11/11 Unicorn PASS**)
+       - `components/experimental/FilmSims3D.mod` (`159,692 B`, `188b7aa7…`, GPU `postRender` movie banner + two-tier
+         DRAM decay guard + 32 KiB RAM wipe on clean OFF, **all dual-side Unicorn tests PASS**)
+       - `components/experimental/RecipeLab.mod` (`10,112 B`, `dc33c141…`, GPU `postRender` movie banner, **all
+         Unicorn tests PASS**)
+     - Photo Mode in Film Sims 3D & Recipe Lab stays on its already-steady double-buffered `/dev/stream` planes;
+       Movie Mode uses GPU `postRender` with **zero `/dev/mem` writes**.
+     - Production pack (`MLV2.TAR` `128439d9…`, `libJit.so` `9275ed72…`, `components/RecipeLab.mod` `9a7f611c…`,
+       `components/FilmSims3D.mod` `3546ad9a…`) remains **untouched**.
      - `ux::gfxeng::GraphicsEngine::sys_getInstance()` is **EXPORTED** at `libObj.so + 0x5e1079` (ref `0x068a1079`).
      - `GraphicsEngine::postRender` (`libObj.so + 0x5e1426`, ref `0x068a1426`), called at the end of `GraphicsEngine::render`
        right **before** `ux_present_wrapper` (`0x60de18`) → `eglSwapBuffers` → `0x73a100` Display Transfer, checks:

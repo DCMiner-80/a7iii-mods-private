@@ -93,7 +93,7 @@ def main():
     meta = json.loads(pack_out)
     print(json.dumps(meta, indent=2))
     relocs = meta.get("reloc_words", [])
-    assert len(relocs) == 8, f"Expected 8 relocated words (1 libObj + 7 viewUnified2), got {len(relocs)}: {relocs}"
+    assert len(relocs) == 15, f"Expected 15 relocated words (8 libObj + 7 viewUnified2), got {len(relocs)}: {relocs}"
 
     shutil.copy2(mod_out, OUT_MOD)
     print(f"\nInstalled {OUT_MOD} ({OUT_MOD.stat().st_size} B)")

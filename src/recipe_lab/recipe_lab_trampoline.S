@@ -42,6 +42,19 @@ rl_vu_api:
     .word 0x144cd951    /* +0x161951 Thumb   getModelSingleton() */
     .word 0x149abc55    /* +0x63fc55 rodata  "@M00B" */
 
+/* libObj.so (ILCE-7M3 4.04, ref base 0x062c0000) GPU / GraphicsEngine API table, relocated by RLC1. */
+.balign 4
+.global rl_obj_api
+.hidden rl_obj_api
+rl_obj_api:
+    .word 0x068a1079
+    .word 0x068a1427
+    .word 0x068cdfb1
+    .word 0x068d1fb5
+    .word 0x068d20e9
+    .word 0x068d211f
+    .word 0x06ad2345
+
 /* Ends the literal's "$d" mapping-symbol region so RLC1 relocates all 8 words above. */
 .balign 4
 .global rl_trampoline_end

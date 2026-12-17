@@ -74,6 +74,30 @@ def main():
     mu.mem_map(OSD_B_VA, 0x100000)
     mu.mem_map(LIVE_VU_BASE, 0x700000)
     mu.mem_map(LIVE_OBJ_BASE, 0x900000)
+    GFXENG_VA, CANVAS_VA = 0x54000000, 0x54010000
+    mu.mem_map(GFXENG_VA, 0x1000)
+    mu.mem_map(CANVAS_VA, 0x1000)
+    gpu_events = []
+    def gpu_hook(uc, addr, sz, ud):
+        r0, r1, r2, r3 = (uc.reg_read(x) for x in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+        off = addr - LIVE_OBJ_BASE
+        if off == 0x5e1078:
+            uc.reg_write(UC_ARM_REG_R0, GFXENG_VA)
+        elif off == 0x60dfb0:
+            uc.reg_write(UC_ARM_REG_R0, CANVAS_VA)
+        elif off == 0x611fb4:
+            gpu_events.append(("scissor", r0, r1, r2, r3))
+        elif off == 0x6120e8:
+            gpu_events.append(("begin", r0))
+        elif off == 0x61211e:
+            gpu_events.append(("end",))
+        elif off == 0x812344:
+            col = tuple(uc.mem_read(r1, 4))
+            rect = struct.unpack("<hhhh", uc.mem_read(r2, 8))
+            gpu_events.append(("rect", col, rect))
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+    for off in (0x5e1078, 0x60dfb0, 0x611fb4, 0x6120e8, 0x61211e, 0x812344):
+        mu.hook_add(UC_HOOK_CODE, gpu_hook, begin=LIVE_OBJ_BASE + off, end=LIVE_OBJ_BASE + off + 1)
 
     mu.mem_write(MOD_BASE, bytes(code))
     mu.mem_write(LIVE_VU_BASE + 0x63fc55, b"@M00B\x00")
@@ -576,6 +600,35 @@ def main():
     maps_bytes = global_maps
     call_thumb(MOD_BASE + off_off, 0)
     print("ON in photo after a movie session: photo views, own movie map ignored, no keeper re-scan: OK")
+    # G. GPU postRender movie-mode banner (zero blink, zero /dev/mem writes, chained with existing callback)
+    mu.mem_write(LIVE_OBJ_BASE + 0x5e1426, bytes.fromhex("90f83132b0b5054600af9bb1d0f82c32"))
+    prev_cb = LIVE_OBJ_BASE + 0x60d100
+    mu.mem_write(prev_cb, b"\x70\x47")  # bx lr
+    prev_hits = []
+    mu.hook_add(UC_HOOK_CODE, lambda uc, a, s, u: prev_hits.append(a), begin=prev_cb, end=prev_cb + 1)
+    mu.mem_write(GFXENG_VA + 0x22c, struct.pack("<I", prev_cb | 1))
+    mu.mem_write(GFXENG_VA + 0x231, b"\x01")
+    mu.mem_write(CANVAS_VA + 0x404, b"\x00")
+    mu.mem_write(MOVIE_VA, b"\x00" * OSD_SIZE)
+    maps_bytes = movie_maps("rw-s")
+    mu.mem_write(st + 32, struct.pack("<I", 0))
+    call_thumb(MOD_BASE + on_off, 1)
+    assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == b"\x00" * OSD_SIZE, "movie GPU mode must NOT write /dev/mem"
+    cb_reg = struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0]
+    assert MOD_BASE <= (cb_reg & ~1) < MOD_BASE + csz and mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1
+    gpu_events.clear(); prev_hits.clear()
+    call_thumb(cb_reg)
+    assert len(prev_hits) == 1, "must chain to previous postRender callback"
+    assert gpu_events[0] == ("scissor", 0, 0, 640, 480) and gpu_events[1] == ("begin", 0) and gpu_events[-1] == ("end",)
+    rects = [e for e in gpu_events if e[0] == "rect"]
+    assert rects[0] == ("rect", (0x11, 0x11, 0x22, 0xcc), (30, 38, 580, 28))
+    assert rects[1] == ("rect", (0xff, 0xcc, 0x22, 0xff), (30, 38, 580, 1))
+    assert len(rects) > 50, f"expected banner bg + gold border + 2x text spans, got {len(rects)}"
+    mu.mem_write(st + 32, struct.pack("<I", 0))
+    call_thumb(MOD_BASE + off_off, 0)
+    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == (prev_cb | 1), "OFF restores prev callback"
+    print("Movie-mode GPU postRender banner: zero /dev/mem writes, chained callback, bg+gold border+text: OK")
+
     OSD_EXTRA.remove(MOVIE_VA)
     maps_bytes = global_maps
     print("Movie mode: banner in the camera's /dev/mem plane (PA 0xfe33a000), not in a read-only map: OK")

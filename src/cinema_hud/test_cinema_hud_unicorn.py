@@ -326,13 +326,23 @@ class TestCinemaHudGpu(unittest.TestCase):
         self.assertEqual(c.ge_slot(), (0, 0))
         self.assertTrue(any("hud_prfp 00000000" in x for x in c.log), c.log)
 
-    def test_04_never_clobbers_existing_callback(self):
-        c = Cam(existing_cb=0x12345679)
+    def test_04_chains_with_existing_callback(self):
+        # Put a valid Thumb stub (bx lr = 0x4770) as an existing mod's postRender callback
+        prev_cb = LIVE_OBJ + 0x60d100
+        self.addCleanup(lambda: None)
+        c = Cam(existing_cb=prev_cb | 1)
+        c.uc.mem_write(prev_cb, b"\x70\x47")
+        prev_hits = []
+        c.uc.hook_add(UC_HOOK_CODE, lambda uc, addr, sz, ud: prev_hits.append(addr),
+                      begin=prev_cb, end=prev_cb + 1)
         c.call("hud_life", 1)
-        self.assertEqual(c.ge_slot(), (0x12345679, 0))
-        self.assertTrue(any("hud_pr_busy" in x for x in c.log))
+        expected_cb = (MOD_BASE + SYMS["symbols"]["hud_post_render_cb"]) | 1
+        self.assertEqual(c.ge_slot(), (expected_cb, 1))
+        c.post_render()
+        self.assertEqual(len(prev_hits), 1)
+        # Turn OFF: restores previous callback and keeps postRender enabled
         c.call("hud_life", 0)
-        self.assertEqual(c.ge_slot(), (0x12345679, 0))
+        self.assertEqual(c.ge_slot(), (prev_cb | 1, 1))
 
     def test_05_red_frame_rec_and_standby(self):
         c = Cam(cfg=[2, 0, 0], in_scene=0)  # Medium (4px) Red Frame, no blink, no social

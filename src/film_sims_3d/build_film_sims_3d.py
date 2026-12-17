@@ -106,7 +106,7 @@ def main():
         "--name", "Film Sims 3D",
         "--on", "fs3d_life",
         "--off", "fs3d_life",
-        "--bss", "576",
+        "--bss", "640",
         "--action",
         "--hook", f"{HOOK_ADDR}:{HOOK_ORIG}:fs3d_hook_entry",
         "--reloc-layout", str(REF_LAYOUT),
@@ -118,7 +118,7 @@ def main():
     meta = json.loads(pack_out)
     print(json.dumps(meta, indent=2))
     relocs = meta.get("reloc_words", [])
-    assert len(relocs) == 2 and all(r["lib"] == "libObj.so" for r in relocs), f"Unexpected relocs: {relocs}"
+    assert len(relocs) == 9 and all(r["lib"] == "libObj.so" for r in relocs), f"Unexpected relocs: {relocs}"
 
     shutil.copy2(mod_out, OUT_MOD)
     print(f"\nInstalled {OUT_MOD} ({OUT_MOD.stat().st_size} B)")

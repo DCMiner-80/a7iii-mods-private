@@ -71,6 +71,8 @@ struct hud_state {
     uint32_t q_ok;          /* 1 = isMovieRecording holds the 4.04 bytes */
     uint32_t pr_ok;         /* 1 = postRender holds the 4.04 bytes */
     uint32_t gfxeng;        /* GraphicsEngine* where we registered postRender callback */
+    uint32_t prev_pr_cb;    /* chained previous postRender callback (0 if none) */
+    uint32_t pr_in_chain;   /* 1 while hud_post_render_cb is linked in the postRender chain */
     uint32_t win_ms, win_left;
     uint32_t pr_calls, pr_drawn, pr_in_scene;
 };
@@ -128,6 +130,8 @@ __attribute__((used))
 void hud_post_render_cb(void)
 {
     volatile struct hud_state *s = S;
+    uint32_t prev = s->prev_pr_cb;
+    if (prev) ((void (*)(void))prev)();
     if (!s->on) return;
     s->pr_calls++;
     if (!s->plane_pa || s->busy) return;
@@ -298,13 +302,16 @@ static void pr_register(volatile struct hud_state *s)
     volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
     volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
     uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
-    uint32_t cur = *cb_slot;
-    if (cur != 0u && cur != my_cb) {
-        cs_log(HUD_LOG, "hud_pr_busy", cur);
-        return;
-    }
     s->gfxeng = (uint32_t)(uintptr_t)ge;
-    *cb_slot = my_cb;
+    if (!s->pr_in_chain) {
+        uint32_t cur = *cb_slot;
+        if (cur != my_cb) {
+            s->prev_pr_cb = cur;
+            __sync_synchronize();
+            *cb_slot = my_cb;
+        }
+        s->pr_in_chain = 1u;
+    }
     __sync_synchronize();
     *en_slot = 1u;
     cs_log(HUD_LOG, "hud_pr_reg", s->gfxeng);
@@ -312,17 +319,19 @@ static void pr_register(volatile struct hud_state *s)
 
 static void pr_unregister(volatile struct hud_state *s)
 {
-    if (!s->gfxeng) return;
+    if (!s->gfxeng || !s->pr_in_chain) return;
     uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
     volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
     volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
     uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
     if (*cb_slot == my_cb) {
-        *en_slot = 0u;
+        uint32_t prev = s->prev_pr_cb;
+        if (!prev) *en_slot = 0u;
         __sync_synchronize();
-        *cb_slot = 0u;
+        *cb_slot = prev;
+        s->prev_pr_cb = 0u;
+        s->pr_in_chain = 0u;
     }
-    s->gfxeng = 0u;
 }
 
 __attribute__((used)) void hud_life(int on)

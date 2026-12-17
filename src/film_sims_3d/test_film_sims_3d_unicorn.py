@@ -7,7 +7,7 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE
 from unicorn import arm_const as ac
 from unicorn.arm_const import (
     UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
-    UC_ARM_REG_R7, UC_ARM_REG_SP, UC_ARM_REG_LR,
+    UC_ARM_REG_R7, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
 )
 
 MOD_PATH = pathlib.Path(os.environ.get("MOD_PATH",   # MOD_PATH=.../components/experimental/FilmSims3D.mod for the experimental build
@@ -45,6 +45,32 @@ def main():
     # Map A7 III physical RAM window directly at PA (for /dev/mem mmap) AND at VA (for LIRO execution)
     mu.mem_map(PA_BASE, PA_SIZE)
     mu.mem_map(PA_BASE + VA_OFF, PA_SIZE)
+    # Mock libObj.so GPU / GraphicsEngine pages (ref VAs, since this harness runs code unrelocated)
+    GFXENG_VA, CANVAS_VA = 0x54000000, 0x54010000
+    mu.mem_map(GFXENG_VA, 0x1000)
+    mu.mem_map(CANVAS_VA, 0x1000)
+    for pg in (0x068a1000, 0x068cd000, 0x068d1000, 0x068d2000, 0x06ad2000):
+        mu.mem_map(pg, 0x1000)
+    gpu_events = []
+    def gpu_hook(uc, addr, sz, ud):
+        r0, r1, r2, r3 = (uc.reg_read(x) for x in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+        if addr == 0x068a1078:
+            uc.reg_write(UC_ARM_REG_R0, GFXENG_VA)
+        elif addr == 0x068cdfb0:
+            uc.reg_write(UC_ARM_REG_R0, CANVAS_VA)
+        elif addr == 0x068d1fb4:
+            gpu_events.append(("scissor", r0, r1, r2, r3))
+        elif addr == 0x068d20e8:
+            gpu_events.append(("begin", r0))
+        elif addr == 0x068d211e:
+            gpu_events.append(("end",))
+        elif addr == 0x06ad2344:
+            col = tuple(uc.mem_read(r1, 4))
+            rect = struct.unpack("<hhhh", uc.mem_read(r2, 8))
+            gpu_events.append(("rect", col, rect))
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+    for fn_a in (0x068a1078, 0x068cdfb0, 0x068d1fb4, 0x068d20e8, 0x068d211e, 0x06ad2344):
+        mu.hook_add(UC_HOOK_CODE, gpu_hook, begin=fn_a, end=fn_a + 1)
     # Mock stock av-cam functions & coord_out/param2
     mu.mem_map(0x63b00000, 0x300000)
     mu.mem_map(0x65000000, 0x10000)
@@ -849,6 +875,37 @@ def main():
     assert u32(INSTALL_ERR) == 0 and hooked(), "camera 7-bit decayed word must not refuse"
     stock_tables()
     print("Two-tier decay limit: isolated <= 13 bits (incl. 0xacee4acc) ok; 14 bits / 2x11-bit / dense chunk refuse: OK")
+
+    # G. GPU postRender movie-mode banner (zero blink, zero /dev/mem writes, chained with existing callback)
+    mu.mem_write(0x068a1426, bytes.fromhex("90f83132b0b5054600af9bb1d0f82c32"))
+    prev_cb = 0x068cd100
+    mu.mem_write(prev_cb, b"\x70\x47")  # bx lr
+    prev_hits = []
+    mu.hook_add(UC_HOOK_CODE, lambda uc, a, s, u: prev_hits.append(a), begin=prev_cb, end=prev_cb + 1)
+    mu.mem_write(GFXENG_VA + 0x22c, struct.pack("<I", prev_cb | 1))
+    mu.mem_write(GFXENG_VA + 0x231, b"\x01")
+    mu.mem_write(CANVAS_VA + 0x404, b"\x00")
+    mu.mem_write(MOVIE_VA, bytes(OSD_SIZE))
+    saved_maps_g = maps_bytes
+    maps_bytes = b"4a000000-4a096000 rw-s fe33a000 00:05 3 /dev/mem\n"
+    stock_tables()
+    mu.mem_write(KIT, bytes(KIT_LEN))
+    arm()
+    assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == bytes(OSD_SIZE), "movie GPU mode must NOT write /dev/mem"
+    cb_reg = struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0]
+    assert MOD_BASE <= (cb_reg & ~1) < MOD_BASE + csz and mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1
+    gpu_events.clear(); prev_hits.clear()
+    call_thumb(cb_reg)
+    assert len(prev_hits) == 1, "must chain to previous postRender callback"
+    assert gpu_events[0] == ("scissor", 0, 0, 640, 480) and gpu_events[1] == ("begin", 0) and gpu_events[-1] == ("end",)
+    rects = [e for e in gpu_events if e[0] == "rect"]
+    assert rects[0] == ("rect", (0x11, 0x11, 0x22, 0xcc), (30, 38, 580, 28))
+    assert rects[1] == ("rect", (0x22, 0xcc, 0xff, 0xcc), (30, 38, 580, 1))
+    assert len(rects) > 50, f"expected banner bg + border + 2x text spans, got {len(rects)}"
+    call_thumb(MOD_BASE + off_off, 0)
+    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == (prev_cb | 1), "OFF restores prev callback"
+    maps_bytes = saved_maps_g
+    print("Movie-mode GPU postRender banner: zero /dev/mem writes, chained callback, bg+border+text: OK")
 
     print("\nALL DUAL-SIDE UNICORN TESTS PASSED! FilmSims3D.mod + A7 III LIRO 3D LUT hook verified!")
 
