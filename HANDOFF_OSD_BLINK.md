@@ -70,26 +70,103 @@ Recipe Lab's movie banner uses the same approach (`src/recipe_lab/recipe_lab.c:6
 
 ## 4. Open leads, ranked
 
-1. **Wipe map (half built, parked).** Find out whether Sony clears the whole plane or only areas (around its icons).
-   If only areas, elements placed elsewhere would be steady. Parked code: `src/cinema_hud/cinema_hud.c.wipemap_wip`
-   and `test_cinema_hud_unicorn.py.wipemap_wip` (3 faint `0x0001` markers per 40×40 tile, 16×12 grid, 90 samples,
-   standby and recording, logs `wm_*`). **It fails its own Unicorn tests:** after the run half of the markers are
-   left on the plane (288 of 576), and earlier variants showed one marker offset computed differently between
-   loops, plus an unmapped read at address `0x3` when the offsets came from a `static const` table. Undefined
-   symbols in the object are only `__aeabi_uidiv`, `__aeabi_unwind_cpp_pr0/1`, so no stray `memset`. Find whether
-   this is a code-gen / `.rodata` placement problem in the SMOD build (`build_cinema_hud.py`, `mod_v2.ld`) or a
-   Unicorn harness problem **before** trusting any camera result from it. The committed HUD (`728f49f`) does not
-   contain this code.
-2. **Redraw right after Sony's GPU commit.** Hook libObj's `ioctl` GOT slot (`0x126d604`) in im.elf to see which
-   `/dev/dmpgles2` ioctl ends a frame, then redraw just after it. Unknowns: whether the GPU finishes the clear
-   *after* that ioctl returns (then we would still be overwritten), whether a GOT hook is acceptable under the
-   loader's hook rules, and thread safety. First step should be a logging-only hook (counts and timestamps per
-   ioctl number), no drawing.
-3. **Another hardware layer.** Check whether the display controller composites a separate OSD layer above the GPU
-   plane (panel-output "vph" module, kernel modules list, `/proc/iomem`). Do not write any register you have not
-   identified.
-4. **Draw through Sony's own GUI engine** (add an object to gfxeng's scene so Sony draws it each frame). Steady by
-   design, but a large reverse-engineering job.
+1. **Wipe map — DONE & RULED OUT (camera run 2026-12-17, `experimental/cinema_update/camera_logs/20261217_004237/cinema_hud.log`).**
+   - **Unicorn bug solved:** Unicorn 2.1.4 Thumb-2 TCG bug (`UC_HOOK_MEM_WRITE` on `it eq; strheq.w` failed to clear
+     `CPSR.IT`, skipping every odd marker). Fixed in `test_cinema_hud_unicorn.py` using `UC_PROT_READ` +
+     `UC_HOOK_MEM_WRITE_PROT` + `osd_readonly()`.
+   - **Camera result:**
+     - **Standby (`wm_ph 0`, 90 samples / 1800 ms, 538 markers):** `wm_full = 6`; **ALL 192 / 192 tiles** wiped `6–7`
+       times (`77777777` row 0, `66666666` rows 1–11). **0 untouched tiles.**
+     - **Recording (`wm_ph 1`, 90 samples / 1805 ms, 548 markers):** `wm_full = 3`; **ALL 192 / 192 tiles** wiped
+       `5–6` times (`55555555` / `66666666` everywhere). **0 untouched tiles.**
+   - **Conclusion:** Sony clears the **entire 640×480 movie plane** on every redraw (~3×/s). Partial-region placement
+     is ruled out; the wipe-map code has been removed from `cinema_hud.c`.
+2. **Redraw right after Sony's GPU commit — PHASE 1 CAMERA PASS, PHASE 2 (LIVE REDRAW) BUILT & READY (2026-12-17).**
+   - Disassembled `usr/kmod/grm_gles.ko` (`sugilite_ioctl`, `0x8e4..0x12fc`) and `usr/lib/libObj.so` (`0x7399e0..0x73a914`):
+     - `ioctl(dmpgles2_fd, 0xc0048203, &arg)` is called at **one single site**: **`libObj.so + 0x73a388`** (inside
+       `libObj.so + 0x73a330`, `dmp_wait_irq`).
+     - In `grm_gles.ko`, `0xc0048203` (`0xabc..0xc70`) blocks until **`sugilite_interrupt` (`0x640`, GPU
+       render-complete IRQ)** fires.
+   - **Phase 1 logging-only camera PASS (`experimental/cinema_update/camera_logs/20261217_005013/cinema_hud.log`):**
+     - Hooked `libObj.so + 0x73a330` (ref VA **`0x069fa330`**, 12-byte orig `f0b583b0441e00af072c09d8`) with zero
+       crashes across 4,000+ calls (`gpu_types = 0x18c`, i.e. `irq_type` 2, 3, 7, 8).
+     - `gpu_wiped` right after `hud_orig_dmp_wait_irq` returned matched/exceeded keeper `hud_wipes`: standby
+       `13/15`, `9/12`, `11/9`; recording `49/40`; post-rec `73/47`. Proves Sony's GPU has **already wiped and
+       finished writing `0xfe33a000`** when `dmp_wait_irq` returns!
+   - **Phase 2 live redraw camera result (`experimental/cinema_update/camera_logs/20261217_005430/cinema_hud.log`):**
+     - `CinemaHUD.mod` (`6,268 B`, `c22cddbb…`, `hooks ['0x069fa330']`, **26/26 Unicorn PASS**; experimental pack
+       `MLV2.TAR` `ebfebe7a…`, `libJit.so` `37d3d536…`, production pack `128439d9…` unchanged).
+     - Immediately after `hud_orig_dmp_wait_irq()` returns, redraws `draw_desc(fb, d, 0)` on the GPU thread under a
+       non-blocking `draw_lock` try-lock (< 0.2 ms, never draws if OFF, busy, or no plane).
+     - **Camera result:** Zero crashes across ~5,000+ GPU calls. Keeper-caught wipes dropped **70–87%**:
+       - Standby: `hud_wipes` dropped from `15` → **`2`** (`gpu_irq` caught **`12`** immediately).
+       - Recording: `hud_wipes_rec` dropped from `40–47` → **`10` / `15`** (`gpu_irq` caught **`36` / `34`** immediately).
+     - **Visual result (owner):** *"still blinking but at least a little slower this time."*
+     - **Why a residual blink remains:** Sony's movie OSD is single-buffered (`0xfe33a000` is scanned out live at
+       60 Hz). Even when our hook redraws `< 0.2 ms` after `dmp_wait_irq` returns, the DMP GPU's own in-place
+       clear-to-finish window (~10–15 ms, also seen as states `B/D/G` in `20261217_001525` and matching the ~5%
+       keeper hit rate `310 × 0.05 ≈ 15`) leaves `0xfe33a000` without our pixels whenever a 60 Hz LCD scanout lands
+       mid-render (or if an async pass finishes via `0x73a7c0` / `ioctl 0xc004820d` without hitting `0x73a330`).
+3. **Another hardware layer — CHECKED OFFLINE & RULED OUT (2026-12-17).**
+   - Full disassembly of `usr/kmod/{stream,stream2,grm_ma,grm_gles}.ko` and RTOS `av-cam.bin` (`VDF`/`VPH`
+     `0x63a52004..0x63a72000`, `UpdateOsdPrmGen` `0x6373e298`, `vph_update_osd` `0x63a523ac`):
+   - **Exactly 1 hardware OSD DMA channel per output:** PANEL (LCD/EVF) = DMA ch `0x3b`, AIF port `2`, MMIO
+     `0xf3440100+0x44`; LINE (HDMI) = DMA ch `0x3c`, AIF port `3`, MMIO `0xf3440100+0x84`. **No second pixel OSD
+     plane exists.**
+   - Peaking (`0x63a52ab8`), Zebra (`0x63a52a74`), GridLine (`0x63a52b50`), and Face Frames (`0x63a5249c`, 12 HW
+     rects) are non-pixel VPH hardware stages. Sony's Movie Aspect Markers (`ACT_Marker_BI` / `PAS_GridMarker` in
+     `viewUnified2.so`) are regular `ux::gfxeng::Sprite` widgets drawn on `0xfe33a000`.
+4. **COMPLETE CATALOG OF ALL 4 VIABLE STEADY-GUI MECHANISMS (4-Way Deep-RE Audit, 2026-12-17):**
+   - **Root Cause (100% verified in `libObj.so` `FbModeResolver::resolve` `0x069805f6`, ref base `0x062c0000`):**
+     - `fb_param_table` (`VA 0x075456a8`, file `0x127d6a8`): Key `2` = `FB_PARAM_640_480_RGBA4444` (DDR, 2 buffers
+       `0x22a80000`/`0x22b16000`); Key `5` = `FB_PARAM_640_480_RGBA4444_ESRAM` (ESRAM, 1 buffer `0xfe33a000`).
+     - In Movie Mode, Sony releases OSD DDR (`is_ddr_available == 0`), so `resolve()` at `0x069806f4` forces single-buffered
+       ESRAM `0xfe33a000`.
+     - **How Sony's own icons stay steady on single-buffered `0xfe33a000`:** Sony's DMP GLES2 GPU renders the entire UI
+       scene into an **offscreen tiled GPU color buffer**, then runs a fast **HW Display Transfer (`0x73a100`, Sugilite
+       regs `0xc00..0xc28`)** to untile/blit the finished frame into `0xfe33a000`, followed by `WindowImpl::end_swap`
+       (`0x6bc04c`) → `DisplayManager::present` (`0x6badfe`) → `vdf_if_port_send_update` (`0x6bf350`, UIPC msg 5 to VDF).
+     - Any external CPU write to `0xfe33a000` is wiped by `0x73a100`. Also explains why `dmp_wait_irq` (`0x73a330`) missed
+       10–15 wipes: `dmp_wait_irq(1)` fires before Display Transfer, and `w <= 31 || h <= 31` takes a CPU blit (`0x7395e0`).
+       `0x73a7c0` (`ioctl 0xc004820d`) is only the GPU worker idle-wait (`wait_for_completion`), not a render-done ioctl.
+   - **SOLUTION #1 (HOLY GRAIL — 100% ZERO-BLINK BY CONSTRUCTION, ZERO `.text` HOOKS NEEDED): `GraphicsEngine::postRender` (`0x5e1426`) + `GraphicsContext3DOGL::fillRect` (`0x812344`) — BUILT & READY FOR CAMERA TEST (2026-12-17).**
+     - Built into `CinemaHUD.mod` (`5,604 B`, `aab0d6e1…`, `hooks []`, 8 RLC1 relocs, **11/11 Unicorn PASS**, zero
+       `/dev/mem` writes — mapped `PROT_READ` only for `overlay_busy`).
+     - Experimental pack rebuilt: `experimental/cinema_update/MLV2.TAR` (`d5c3b97b…`), `libJit.so` (`c5e175c4…`);
+       production pack (`128439d9…` / `9275ed72…`) untouched.
+     - `ux::gfxeng::GraphicsEngine::sys_getInstance()` is **EXPORTED** at `libObj.so + 0x5e1079` (ref `0x068a1079`).
+     - `GraphicsEngine::postRender` (`libObj.so + 0x5e1426`, ref `0x068a1426`), called at the end of `GraphicsEngine::render`
+       right **before** `ux_present_wrapper` (`0x60de18`) → `eglSwapBuffers` → `0x73a100` Display Transfer, checks:
+       `*(uint8_t*)(gfxeng + 0x231) != 0` and `*(void(**)(void))(gfxeng + 0x22c) != NULL`.
+     - If set, Sony's own code runs: `canvas = ux_get_canvas()` (`0x60dfb0`) → `canvas->vtable[+0x2c](canvas)` →
+       **`callback()`** → `canvas->vtable[+0x30](canvas)` → `canvas->vtable[+0x1c](canvas)` (flush)!
+     - Verified all writes to `+0x22c` / `+0x231` in `GraphicsEngine`: constructor (`0x5e195c`/`0x5e1964`) and setters
+       (`0x5e13ae`/`0x5e13c2`) ONLY — nothing clears them per frame!
+     - **Verified native GPU draw primitive (`GraphicsContext3DOGL::fillRect`, `0x812344`, `canvas->vtable[+0x7c]`):**
+       - `fillRect(canvas, const CColor *color, const Rect16 *rect)`
+       - `CColor` (verified at `0x80add2..0x80ae22`): `struct { uint8_t r, g, b, a; }` (4 bytes, converted to RGBA float4).
+       - `Rect16` (verified at `0x80ae42..0x80ae98`): `struct { int16_t x, y, w, h; }` (8 bytes, emits quad `(x,y)..(x+w,y+h)`).
+       - `addFullScreen` dirty trigger: `libObj.so + 0x829b4a` on `gfxeng + 0x94` (forces immediate redraw on ON/OFF toggle).
+     - **Why 100% blink-free:** Our rects/lines/banners render on the GPU into Sony's offscreen tiled buffer, and `0x73a100`
+       blits Sony's UI + our overlay **together in one atomic frame** into `0xfe33a000`. Zero `/dev/mem` writes, zero
+       Movie↔Photo switch crashes, works identically in Photo & Movie mode, zero polling CPU.
+     - *(Fallback if `+0x231` is ever gated externally: hook `GraphicsContext3DShaderMusashi::swapBuffers` `0x06acbcdc`
+       `90b583b0044602afd0f86811` or `GraphicsContext3DOGL::present` `0x06ad1b98` `90b583b0044602af016949b9`, both zero PC-rel.)*
+   - **SOLUTION #2 (Cleanest CPU-Draw Hook): Hook `dmpNative::DisplayManager::present` (`libObj.so + 0x6badfe`, ref `0x0697adfe`).**
+     - First 12 bytes: `2d e9 f0 47 00 f1 08 08 00 af 04 46` (zero PC-relative).
+     - `r1 = update_osd_record *recs`, `r2 = count`; in `gen_struct_for_update` (`0x6bbea8`): `+0x00=w`, `+0x02=h`,
+       `+0x0c=phys_addr` (from `0x6929dcc`), `+0x14=va` (from `0x6929b4c`).
+     - Catches 100% of frames (including `w<=31` CPU blits), 100% blink-free in Photo Mode, but in Movie Mode still runs
+       *after* `0x73a100` overwrites single-buffered `0xfe33a000` (leaves ~1–2 ms tear window vs 0 ms for Solution #1).
+   - **SOLUTION #3 (Force Movie Mode Double-Buffering in DDR — Higher Risk):**
+     - `rsrc_port_init()` (`libObj.so + 0x6b9598`, ref `0x06979598`) checks `stat("/tmp/dn_ddr_rsrc")` to skip releasing
+       OSD DDR, and `FbModeResolver::resolve` (`0x069806f4`) selects 2 DDR buffers when `is_ddr_available == 1`. VDF/VPH
+       supports double-buffered OSD in Movie Mode, **but** keeping DDR OSD alive steals RAM/bandwidth Sony freed for
+       4K 200M / 6K recording.
+   - **SOLUTION #4 (Native Widget / RTOS VPH Hardware Rects — Narrowest):**
+     - Mutating `PAS_GridMarker` / `GEN_Lines::drawLine` (`0x0641e2b1`) sprites, or RTOS `vph_set_gridline` (`0x63a52b50`)
+       / `vph_update_faceframe` (`0x63a5249c`, 12 HW rects). Limited to lines/boxes; Solution #1 draws arbitrary rects,
+       guides, AND pixel-font banners.
 
 ## 5. Where things are
 

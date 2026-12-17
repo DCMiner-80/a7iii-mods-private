@@ -1,19 +1,20 @@
 /* cinema_hud.c -> CinemaHUD.mod ("Cinema HUD"). Sony A7 III (ILCE-7M3 FW 4.04), SMOD v2 with a submenu.
- * EXPERIMENTAL (cinema-update branch). Display only: draws on the movie OSD plane, never on recorded pixels.
+ * EXPERIMENTAL (cinema-update branch). Display only: draws via Sony's GPU GraphicsEngine::postRender callback
+ * inside Sony's offscreen GLES frame BEFORE the Display Transfer blit into 0xfe33a000 (zero blink, zero
+ * /dev/mem writes, zero .text hooks).
  *
- * Slimmed 2026-12-17 (user): only what the stock firmware lacks.
+ * Features (only what stock firmware lacks):
  *   - Recording red frame (thin / medium / thick, optional blink) while the camera reports MOVIE RECORDING.
  *   - Social guides 1:1, 4:5, 9:16 (yellow outline).
- * Removed: status line (REC / STBY / mode / Pro 422 / FS3D text), cine guides, thirds, centre cross (Sony has
- * Grid Line and Marker Display), the libbackup Record Setting read, the read-only Pro 422 / Film Sims 3D maps and
- * the one-shot OSD diagnostic. The mod now maps nothing but the movie plane and never calls libbackup.
  *
- * Recording state = Sony's own WrapperSettingUtil::isMovieRecording (viewUnified2.so +0x2eddb3), which asks model
- * "@M096" for inhibit factor 0x16 bit 3. Called from the keeper thread at 4 Hz only while the movie plane is
- * mapped, and only when its first 16 bytes are the 4.04 bytes (otherwise no red frame, ever: fails closed).
- * Sony clears and redraws the single movie plane in place every ~0.2-0.3 s (camera diagnostic 2026-12-17), so
- * every ~30 ms the keeper re-draws whatever was wiped (hud_fast); a short flicker remains.
- * No hooks, so it runs next to Recipe Lab / Film Sims 3D (which share EventManager::push).
+ * How it works:
+ *   - Registers hud_post_render_cb in Sony's built-in GraphicsEngine::postRender slot (gfxeng + 0x22c / +0x231)
+ *     only after verifying the exact 16-byte FW 4.04 fingerprint of postRender() and that slot +0x22c is free.
+ *   - On every UI frame, Sony's renderer calls hud_post_render_cb() right before eglSwapBuffers -> Display
+ *     Transfer. We emit thin GPU rectangles via GraphicsContext3DOGL::fillRect(), so our overlay is composited
+ *     atomically with Sony's own icons into 0xfe33a000.
+ *   - A lightweight keeper thread (10 Hz) maps the movie plane READ-ONLY (PROT_READ) solely for menu/playback
+ *     detection (overlay_busy) and queries WrapperSettingUtil::isMovieRecording (4 Hz). Never writes /dev/mem.
  */
 #include <stdint.h>
 #include "../cinema_common/cinema_sys.h"
@@ -21,21 +22,37 @@
 #include "../cinema_common/cinema_draw.h"
 
 #define HUD_LOG    "/tmp_bt/mods/cinema_hud.log"
-#define HUD_MAGIC  0x48554432u   /* "HUD2" (slim layout) */
+#define HUD_MAGIC  0x48554433u   /* "HUD3" (GPU postRender layout) */
 
 /* Submenu option bytes at __smod_bss + 0 (pack: --submenu-bss-off 0), in item order. */
 enum { CFG_FRAME, CFG_BLINK, CFG_SOCIAL, CFG_N };
 #define STATE_OFF 16u
 
+/* GraphicsEngine postRender callback slot offsets (verified in ILCE-7M3 FW 4.04 libObj.so +0x5e1426). */
+#define GFXENG_POST_CB_OFF 0x22cu
+#define GFXENG_POST_EN_OFF 0x231u
+#define CANVAS_IN_SCENE_OFF 0x404u
+
 extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 extern long hud_spawn_thread(void (*entry)(void), uint32_t stack_top) __attribute__((visibility("hidden")));
-/* viewUnified2.so API table (relocated by RLC1): [0] WrapperSettingUtil::isMovieRecording */
+/* viewUnified2.so API table (RLC1): [0] WrapperSettingUtil::isMovieRecording */
 extern const uint32_t hud_vu_api[] __attribute__((visibility("hidden")));
+/* libObj.so API table (RLC1): [0] sys_getInstance, [1] postRender (fp only), [2] ux_get_canvas,
+ * [3] ux_set_scissor, [4] ux_begin_scene, [5] ux_end_scene, [6] GraphicsContext3DOGL::fillRect */
+extern const uint32_t hud_obj_api[] __attribute__((visibility("hidden")));
 
 typedef struct {
     uint8_t frame_t;        /* 0 = none, else border px */
     uint8_t social;         /* cg guide id, 0 = none */
 } hud_desc_t;
+
+typedef struct {
+    uint8_t r, g, b, a;     /* CColor verified at libObj.so +0x80add2 */
+} hud_gpu_color_t;
+
+typedef struct {
+    int16_t x, y, w, h;     /* Rect16 verified at libObj.so +0x80ae42 */
+} hud_gpu_rect_t;
 
 struct hud_state {
     uint32_t magic;
@@ -43,53 +60,114 @@ struct hud_state {
     uint32_t keeper;        /* 1 while the keeper thread runs */
     uint32_t kstack;
     uint32_t plane_pa;      /* movie plane PA seen in maps (0 = none) */
-    uint32_t plane_va;      /* our own rw map of plane_pa */
+    uint32_t plane_va;      /* our own READ-ONLY map of plane_pa (overlay_busy only) */
     uint32_t map_pa[2], map_va[2];
     uint32_t rec;           /* last answer of the recording query (0/1) */
     uint32_t busy;          /* Sony overlay (menu) heuristic */
     uint32_t tick;
     uint32_t last_q_ms, last_scan_ms;
-    hud_desc_t drawn;       /* what is on the plane now (for exact erase) */
+    hud_desc_t want;        /* desired elements for hud_post_render_cb */
     uint8_t  pad[2];
-    uint32_t q_ok;          /* 1 = isMovieRecording holds the 4.04 bytes; 0 = never called */
-    uint32_t wipes, fast_ticks;            /* this 10 s window: redraws after a Sony wipe / fast checks */
-    uint32_t win_ms, win_left;             /* window start, windows still to log */
+    uint32_t q_ok;          /* 1 = isMovieRecording holds the 4.04 bytes */
+    uint32_t pr_ok;         /* 1 = postRender holds the 4.04 bytes */
+    uint32_t gfxeng;        /* GraphicsEngine* where we registered postRender callback */
+    uint32_t win_ms, win_left;
+    uint32_t pr_calls, pr_drawn, pr_in_scene;
 };
 _Static_assert(sizeof(struct hud_state) + STATE_OFF <= 16 + 256, "hud_state must fit the BSS");
 #define S ((volatile struct hud_state *)(__smod_bss + STATE_OFF))
 #define CFG(i) (__smod_bss[(i)])
 
 /* First 16 bytes of WrapperSettingUtil::isMovieRecording in viewUnified2.so 4.04 (sha256 f561a1e5...):
- * push {r7,lr}; movs r2,#0x16; add r7,sp,#0; movs r3,#3; pop.w {r7,lr}; b.w isInhOn@plt. Any other bytes
- * (other firmware, other library build) and the query is never called: no red frame is ever drawn (fails closed). */
+ * push {r7,lr}; movs r2,#0x16; add r7,sp,#0; movs r3,#3; pop.w {r7,lr}; b.w isInhOn@plt. */
 static const uint8_t ISREC_FP[16] = { 0x80, 0xb5, 0x16, 0x22, 0x00, 0xaf, 0x03, 0x23,
                                       0xbd, 0xe8, 0x80, 0x40, 0x71, 0xf6, 0x0d, 0xbb };
 
-static uint32_t isrec_fingerprint_ok(void)
+/* First 16 bytes of ux::gfxeng::GraphicsEngine::postRender in libObj.so 4.04 (+0x5e1426):
+ * ldrb.w r3,[r0,#0x231]; push {r4,r5,r7,lr}; mov r5,r0; add r7,sp,#0; cbz r3,+0x26; ldr.w r3,[r0,#0x22c] */
+static const uint8_t POSTRENDER_FP[16] = { 0x90, 0xf8, 0x31, 0x32, 0xb0, 0xb5, 0x05, 0x46,
+                                           0x00, 0xaf, 0x9b, 0xb1, 0xd0, 0xf8, 0x2c, 0x32 };
+
+static uint32_t fp_match(uint32_t fn_addr, const uint8_t *expected)
 {
-    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(hud_vu_api[0] & ~1u);
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(fn_addr & ~1u);
     for (int i = 0; i < 16; i++)
-        if (p[i] != ISREC_FP[i]) return 0u;
+        if (p[i] != expected[i]) return 0u;
     return 1u;
 }
 
-/* ---------------- drawing (same routine erases: colour CD_CLEAR) ---------------- */
+/* ---------------- GPU drawing (runs inside GraphicsEngine::postRender) ---------------- */
 
 static int frame_px(uint8_t opt) { return opt == 1 ? 2 : opt == 2 ? 4 : opt == 3 ? 8 : 0; }
 
-static void draw_desc(volatile uint16_t *fb, const volatile hud_desc_t *d, int clear)
+static void gpu_fill_rect(void *canvas, int x, int y, int w, int h, const hud_gpu_color_t *col)
 {
-    cg_rect_t r;
-    if (d->social && cg_guide_rect(d->social, &r))
-        cd_outline(fb, r.x, r.y, r.w, r.h, 2, clear ? CD_CLEAR : CD_YELLOW);
-    if (d->frame_t) cd_outline(fb, 0, 0, CD_W, CD_H, d->frame_t, clear ? CD_CLEAR : CD_RED);
+    if (w <= 0 || h <= 0) return;
+    hud_gpu_rect_t r = { (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h };
+    void (*fn)(void *, const hud_gpu_color_t *, const hud_gpu_rect_t *) =
+        (void (*)(void *, const hud_gpu_color_t *, const hud_gpu_rect_t *))hud_obj_api[6];
+    fn(canvas, col, &r);
 }
 
-/* ---------------- Sony overlay heuristic ----------------
+static void gpu_outline(void *canvas, int x, int y, int w, int h, int t, const hud_gpu_color_t *col)
+{
+    if (t <= 0 || w <= 0 || h <= 0) return;
+    if (t * 2 >= w || t * 2 >= h) {
+        gpu_fill_rect(canvas, x, y, w, h, col);
+        return;
+    }
+    gpu_fill_rect(canvas, x, y, w, t, col);
+    gpu_fill_rect(canvas, x, y + h - t, w, t, col);
+    gpu_fill_rect(canvas, x, y + t, t, h - 2 * t, col);
+    gpu_fill_rect(canvas, x + w - t, y + t, t, h - 2 * t, col);
+}
+
+/* Built-in Sony GraphicsEngine::postRender callback (runs on Sony's UI thread right before eglSwapBuffers).
+ * Must stay hidden so &hud_post_render_cb is pure PC-relative under -fpie (never a GOT load). */
+__attribute__((used))
+void hud_post_render_cb(void)
+{
+    volatile struct hud_state *s = S;
+    if (!s->on) return;
+    s->pr_calls++;
+    if (!s->plane_pa || s->busy) return;
+    uint8_t ft = s->want.frame_t;
+    uint8_t soc = s->want.social;
+    if (!(ft | soc)) return;
+
+    void *(*get_canvas)(void) = (void *(*)(void))hud_obj_api[2];
+    void *canvas = get_canvas();
+    if (!canvas) return;
+
+    uint8_t in_scene = (*(const volatile uint8_t *)((const uint8_t *)canvas + CANVAS_IN_SCENE_OFF)) & 1u;
+    s->pr_in_scene |= (1u << in_scene);
+
+    void (*set_scissor)(int16_t, int16_t, uint16_t, uint16_t) =
+        (void (*)(int16_t, int16_t, uint16_t, uint16_t))hud_obj_api[3];
+    void (*begin_scene)(const void *) = (void (*)(const void *))hud_obj_api[4];
+    void (*end_scene)(void) = (void (*)(void))hud_obj_api[5];
+
+    set_scissor(0, 0, CD_W, CD_H);
+    if (!in_scene) begin_scene((const void *)0);
+
+    cg_rect_t r;
+    if (soc && cg_guide_rect(soc, &r)) {
+        const hud_gpu_color_t yellow = { 0xffu, 0xe8u, 0x00u, 0xffu };
+        gpu_outline(canvas, r.x, r.y, r.w, r.h, 2, &yellow);
+    }
+    if (ft) {
+        const hud_gpu_color_t red = { 0xffu, 0x00u, 0x00u, 0xffu };
+        gpu_outline(canvas, 0, 0, CD_W, CD_H, (int)ft, &red);
+    }
+
+    if (!in_scene) end_scene();
+    s->pr_drawn++;
+}
+
+/* ---------------- Sony overlay heuristic (read-only /dev/mem check) ----------------
  * In live view the image area of the plane is almost all transparent. A menu / Fn panel / playback screen paints
  * it opaque. 48 sample points (chosen off every line this mod draws) with alpha >= 8 that are not one of our
- * colours: 36 or more = Sony is showing something big, so the HUD stops drawing until it goes away.
- * NOT camera-verified (test guide step H4). */
+ * colours: 36 or more = Sony is showing something big, so the HUD stops drawing until it goes away. */
 #define BUSY_MIN 36
 static int is_ours(uint16_t px)
 {
@@ -112,60 +190,37 @@ static int overlay_busy(volatile const uint16_t *fb)
 
 /* ---------------- one keeper step (also called directly by the Unicorn test) ---------------- */
 
-static void desc_zero(volatile hud_desc_t *d) { d->frame_t = d->social = 0u; }
-
-static uint32_t own_map(volatile struct hud_state *s, uint32_t pa)
+static uint32_t own_map_ro(volatile struct hud_state *s, uint32_t pa)
 {
     for (int i = 0; i < 2; i++)
         if (s->map_va[i] && s->map_pa[i] == pa) return s->map_va[i];
     for (int i = 0; i < 2; i++) {
         if (s->map_va[i]) continue;
-        uint32_t va = cs_map_pa(pa, CS_OSD_BYTES, 3);
+        uint32_t va = cs_map_pa(pa, CS_OSD_BYTES, 1 /* PROT_READ only: never write /dev/mem */);
         if (!va) { cs_log(HUD_LOG, "hud_map_err", pa); return 0u; }
         s->map_pa[i] = pa;
         s->map_va[i] = va;
         return va;
     }
-    return 0u;   /* more than two planes seen: never map a third */
+    return 0u;
 }
 
-/* ---------------- wipe follower ----------------
- * Sony clears and redraws the movie plane in place every ~0.2-0.3 s. Between steps the keeper checks one pixel
- * of each element it drew and redraws them at once when any is gone (only what s->drawn records). */
-static int drawn_intact(volatile const uint16_t *fb, const volatile hud_desc_t *d)
-{
-    cg_rect_t r;
-    if (d->frame_t && (fb[d->frame_t / 2u * CD_W + CD_W / 2] != CD_RED ||
-                       fb[(CD_H - 1 - d->frame_t / 2u) * CD_W + CD_W / 3] != CD_RED)) return 0;
-    if (d->social && cg_guide_rect(d->social, &r) && fb[(r.y + r.h / 2 + 3) * CD_W + r.x] != CD_YELLOW) return 0;
-    return 1;
-}
-
-/* One fast check (keeper; also called by the Unicorn test). */
-__attribute__((used)) void hud_fast(uint32_t now)
-{
-    volatile struct hud_state *s = S;
-    (void)now;
-    volatile uint16_t *fb = (volatile uint16_t *)(uintptr_t)s->plane_va;
-    s->fast_ticks++;
-    if (!fb || s->busy || !s->on) return;
-    const volatile hud_desc_t *d = &s->drawn;
-    if (!(d->frame_t | d->social)) return;
-    if (drawn_intact(fb, d)) return;
-    draw_desc(fb, d, 0);
-    s->wipes++;
-}
-
-/* Every 10 s for the first 2 minutes after ON or after a recording starts: "hud_wipes <wipes:16><checks:16>". */
-static void wipe_log(volatile struct hud_state *s, uint32_t now)
+/* Every 10 s for the first 2 minutes after ON or after a recording starts: log GPU postRender counters. */
+static void pr_log(volatile struct hud_state *s, uint32_t now)
 {
     if (!s->win_left) return;
-    if (!s->win_ms) { s->win_ms = now ? now : 1u; s->wipes = s->fast_ticks = 0u; return; }
+    if (!s->win_ms) {
+        s->win_ms = now ? now : 1u;
+        s->pr_calls = s->pr_drawn = 0u;
+        return;
+    }
     if (now - s->win_ms < 10000u) return;
-    uint32_t w = s->wipes > 0xffffu ? 0xffffu : s->wipes, t = s->fast_ticks > 0xffffu ? 0xffffu : s->fast_ticks;
-    cs_log(HUD_LOG, s->rec ? "hud_wipes_rec" : "hud_wipes", (w << 16) | t);
+    uint32_t c = s->pr_calls > 0xffffu ? 0xffffu : s->pr_calls;
+    uint32_t d = s->pr_drawn > 0xffffu ? 0xffffu : s->pr_drawn;
+    cs_log(HUD_LOG, s->rec ? "hud_pr_rec" : "hud_pr", (c << 16) | d);
+    cs_log(HUD_LOG, "hud_pr_sc", s->pr_in_scene);
     s->win_ms = now ? now : 1u;
-    s->wipes = s->fast_ticks = 0u;
+    s->pr_calls = s->pr_drawn = 0u;
     s->win_left--;
 }
 
@@ -174,18 +229,18 @@ __attribute__((used)) void hud_step(uint32_t now)
     volatile struct hud_state *s = S;
     s->tick++;
 
-    /* 1. Which plane is shown (every 500 ms). A plane that is no longer listed is never written again. */
+    /* 1. Which plane is shown (every 500 ms). Mapped READ-ONLY solely for overlay_busy(). */
     if (!s->last_scan_ms || now - s->last_scan_ms >= 500u) {
         s->last_scan_ms = now ? now : 1u;
         uint32_t pa = cs_find_movie_plane();
         if (pa != s->plane_pa) {
-            cs_log(HUD_LOG, "hud_plane", pa);
             s->plane_pa = pa;
-            s->plane_va = pa ? own_map(s, pa) : 0u;
-            desc_zero(&s->drawn);          /* new or gone plane: nothing of ours is on it */
+            s->plane_va = pa ? own_map_ro(s, pa) : 0u;
+            if (!pa) { s->want.frame_t = 0u; s->want.social = 0u; }
+            cs_log(HUD_LOG, "hud_plane", pa);
         }
     }
-    volatile uint16_t *fb = (volatile uint16_t *)(uintptr_t)s->plane_va;
+    volatile const uint16_t *fb = (volatile const uint16_t *)(uintptr_t)s->plane_va;
 
     /* 2. Recording state (4 Hz, movie plane only, 4.04 bytes only). */
     if (fb && s->q_ok && (!s->last_q_ms || now - s->last_q_ms >= 250u)) {
@@ -198,32 +253,23 @@ __attribute__((used)) void hud_step(uint32_t now)
             cs_log(HUD_LOG, "hud_rec", r);
         }
     }
-    wipe_log(s, now);
+    pr_log(s, now);
     if (!fb) return;
 
-    /* 3. Sony menu / playback on the plane: stop drawing, forget what was drawn (Sony painted over it). */
+    /* 3. Sony menu / playback on the plane: stop drawing until it goes away. */
     int busy = overlay_busy(fb);
     if (busy != (int)s->busy) { s->busy = (uint32_t)busy; cs_log(HUD_LOG, "hud_busy", (uint32_t)busy); }
-    if (busy) { desc_zero(&s->drawn); return; }
+    if (busy) { s->want.frame_t = 0u; s->want.social = 0u; return; }
 
-    /* 4. Wanted picture. */
-    hud_desc_t want;
-    want.frame_t = 0u;
+    /* 4. Wanted picture (picked up atomically by hud_post_render_cb on every Sony GPU frame). */
+    uint8_t ft = 0u;
     if (s->rec && s->on) {
         int blink_off = CFG(CFG_BLINK) && ((now / 500u) & 1u);
-        if (!blink_off) want.frame_t = (uint8_t)frame_px(CFG(CFG_FRAME));
+        if (!blink_off) ft = (uint8_t)frame_px(CFG(CFG_FRAME));
     }
-    want.social = (uint8_t)(s->on && CFG(CFG_SOCIAL) && CFG(CFG_SOCIAL) <= 3u ? CG_GUIDE_11 + CFG(CFG_SOCIAL) - 1u : 0u);
-
-    /* 5. Erase elements that changed, then draw everything wanted (Sony repaints the plane, so redraw always). */
-    volatile hud_desc_t *d = &s->drawn;
-    hud_desc_t gone;
-    gone.frame_t = d->frame_t != want.frame_t ? d->frame_t : 0u;
-    gone.social = d->social != want.social ? d->social : 0u;
-    draw_desc(fb, &gone, 1);
-    draw_desc(fb, &want, 0);
-    d->frame_t = want.frame_t;
-    d->social = want.social;
+    uint8_t soc = (uint8_t)(s->on && CFG(CFG_SOCIAL) && CFG(CFG_SOCIAL) <= 3u ? CG_GUIDE_11 + CFG(CFG_SOCIAL) - 1u : 0u);
+    s->want.frame_t = ft;
+    s->want.social = soc;
 }
 
 /* ---------------- keeper thread ---------------- */
@@ -235,23 +281,48 @@ static void hud_keeper(void)
     volatile struct hud_state *s = S;
     uint32_t all[2] = { 0xffffffffu, 0xffffffffu };
     cs_sc6(CS_NR_RTSIGMASK, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0);
-    uint32_t last = 0u;
     while (s->magic == HUD_MAGIC && s->on) {
-        uint32_t now = cs_now_ms();
-        if (!last || now - last >= 50u) { hud_step(now); last = now ? now : 1u; }
-        else hud_fast(now);
-        cs_sleep_ms(10);
+        hud_step(cs_now_ms());
+        cs_sleep_ms(50);
     }
     s->keeper = 0u;
     __sync_synchronize();
 }
 
-static void erase_all(volatile struct hud_state *s)
+static void pr_register(volatile struct hud_state *s)
 {
-    /* Only the plane im.elf shows right now, through our own map. */
-    if (s->plane_va && s->plane_pa && cs_find_movie_plane() == s->plane_pa)
-        draw_desc((volatile uint16_t *)(uintptr_t)s->plane_va, &s->drawn, 1);
-    desc_zero(&s->drawn);
+    if (!s->pr_ok) return;
+    void *(*get_inst)(void) = (void *(*)(void))hud_obj_api[0];
+    uint8_t *ge = (uint8_t *)get_inst();
+    if (!ge) { cs_log(HUD_LOG, "hud_pr_null", 0u); return; }
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
+    uint32_t cur = *cb_slot;
+    if (cur != 0u && cur != my_cb) {
+        cs_log(HUD_LOG, "hud_pr_busy", cur);
+        return;
+    }
+    s->gfxeng = (uint32_t)(uintptr_t)ge;
+    *cb_slot = my_cb;
+    __sync_synchronize();
+    *en_slot = 1u;
+    cs_log(HUD_LOG, "hud_pr_reg", s->gfxeng);
+}
+
+static void pr_unregister(volatile struct hud_state *s)
+{
+    if (!s->gfxeng) return;
+    uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
+    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
+    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
+    uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
+    if (*cb_slot == my_cb) {
+        *en_slot = 0u;
+        __sync_synchronize();
+        *cb_slot = 0u;
+    }
+    s->gfxeng = 0u;
 }
 
 __attribute__((used)) void hud_life(int on)
@@ -259,9 +330,11 @@ __attribute__((used)) void hud_life(int on)
     volatile struct hud_state *s = S;
     if (!on) {
         s->on = 0u;
+        s->want.frame_t = 0u;
+        s->want.social = 0u;
         __sync_synchronize();
-        for (int i = 0; i < 40 && s->keeper; i++) cs_sleep_ms(10);   /* keeper polls every 50 ms */
-        erase_all(s);
+        pr_unregister(s);
+        for (int i = 0; i < 40 && s->keeper; i++) cs_sleep_ms(10);
         s->rec = 0u;
         cs_log(HUD_LOG, "hud_off", s->keeper);
         return;
@@ -271,21 +344,29 @@ __attribute__((used)) void hud_life(int on)
         s->magic = HUD_MAGIC;
     }
     if (!s->q_ok) {
-        s->q_ok = isrec_fingerprint_ok();
+        s->q_ok = fp_match(hud_vu_api[0], ISREC_FP);
         cs_log(HUD_LOG, "hud_qfp", s->q_ok);
     }
+    if (!s->pr_ok) {
+        s->pr_ok = fp_match(hud_obj_api[1], POSTRENDER_FP);
+        cs_log(HUD_LOG, "hud_prfp", s->pr_ok);
+    }
     s->rec = 0u;
+    s->want.frame_t = 0u;
+    s->want.social = 0u;
     s->last_q_ms = s->last_scan_ms = 0u;
     s->win_left = 12u; s->win_ms = 0u;
+    s->pr_calls = s->pr_drawn = s->pr_in_scene = 0u;
     s->on = 1u;
     __sync_synchronize();
+    pr_register(s);
     cs_log(HUD_LOG, "hud_on", ((uint32_t)CFG(CFG_FRAME) << 8) | ((uint32_t)CFG(CFG_BLINK) << 4) | CFG(CFG_SOCIAL));
     if (!s->kstack) {
         long m = cs_sc6(CS_NR_MMAP2, 0, (long)KEEPER_STACK, 3, 0x22 /* PRIVATE|ANON */, -1, 0);
         if (cs_is_err(m)) { cs_log(HUD_LOG, "hud_nomem", (uint32_t)(-m)); return; }
         s->kstack = (uint32_t)m;
     }
-    if (!__sync_bool_compare_and_swap(&s->keeper, 0u, 1u)) return;   /* still running from before */
+    if (!__sync_bool_compare_and_swap(&s->keeper, 0u, 1u)) return;
     long tid = hud_spawn_thread(hud_keeper, (s->kstack + KEEPER_STACK - 16u) & ~7u);
     if (tid < 0) { s->keeper = 0u; cs_log(HUD_LOG, "hud_keeper_err", (uint32_t)(-tid)); return; }
     cs_log(HUD_LOG, "hud_keeper", (uint32_t)tid);

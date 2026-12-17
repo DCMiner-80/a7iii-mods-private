@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Unicorn tests for CinemaHUD.mod (ILCE-7M3 4.04, experimental; slim 2026-12-17: red frame + social guides).
+"""Unicorn tests for CinemaHUD.mod (ILCE-7M3 4.04, experimental GPU postRender renderer).
 
 Emulates: syscalls (open/read/write/close/mmap2/nanosleep/clock_gettime/rt_sigprocmask/clone), /proc/self/maps,
-the movie OSD plane (640x480 RGBA4444), the Pro 422 encoder page (read-only), the Film Sims 3D shm page
-(read-only) and WrapperSettingUtil::isMovieRecording. Any write outside the OSD plane, the mod's BSS, the stack
-or the keeper stack fails the test. The keeper thread itself is not run: tests call hud_step(now) directly.
-What this cannot show: real Sony repaint timing, the real image-area calibration, thread safety of the model query.
+the read-only movie OSD plane (640x480 RGBA4444, mapped UC_PROT_READ to prove zero /dev/mem writes),
+WrapperSettingUtil::isMovieRecording, GraphicsEngine::sys_getInstance/postRender, ux_get_canvas,
+ux_set_scissor, ux_begin_scene, ux_end_scene, and GraphicsContext3DOGL::fillRect.
 """
 import json
 import pathlib
 import struct
-import sys
 import unittest
 
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
-from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4,
-                               UC_ARM_REG_R5, UC_ARM_REG_R7, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC)
+from unicorn import (
+    Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE,
+    UC_HOOK_MEM_WRITE_PROT, UC_PROT_READ, UC_PROT_EXEC, UC_PROT_ALL,
+)
+from unicorn.arm_const import (
+    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4,
+    UC_ARM_REG_R5, UC_ARM_REG_R7, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
+)
 
 HERE = pathlib.Path(__file__).resolve().parent
 MOD = HERE / "build" / "CinemaHUD.mod"
@@ -24,30 +27,31 @@ SYMS = json.loads((HERE / "build" / "symbols.json").read_text())
 MOD_BASE, STACK_TOP = 0x50000000, 0x50400000
 ANON_BASE = 0x52000000           # keeper stack (mmap anon)
 OSD_VA, OSD2_VA = 0x51000000, 0x51200000
-ENC_VA, FS_VA = 0x51400000, 0x51500000
+GFXENG_VA = 0x54000000           # emulated ux::gfxeng::GraphicsEngine instance
+CANVAS_VA = 0x54010000           # emulated GraphicsContext3DOGL instance
+
 LIVE_VU, REF_VU = 0x18000000, 0x1436c000
+LIVE_OBJ, REF_OBJ = 0x19000000, 0x062c0000
+
 ISREC = LIVE_VU + 0x2eddb2
-ISREC_FP = bytes.fromhex("80b5162200af0323bde8804071f60dbb")   # viewUnified2.so 4.04 +0x2eddb2
+ISREC_FP = bytes.fromhex("80b5162200af0323bde8804071f60dbb")
+
+OBJ_GET_INST   = LIVE_OBJ + 0x5e1078
+OBJ_POSTRENDER = LIVE_OBJ + 0x5e1426
+OBJ_GET_CANVAS = LIVE_OBJ + 0x60dfb0
+OBJ_SET_SCISS  = LIVE_OBJ + 0x611fb4
+OBJ_BEGIN_SC   = LIVE_OBJ + 0x6120e8
+OBJ_END_SC     = LIVE_OBJ + 0x61211e
+OBJ_FILL_RECT  = LIVE_OBJ + 0x812344
+
+POSTRENDER_FP = bytes.fromhex("90f83132b0b5054600af9bb1d0f82c32")
+
 LR_SENT = 0x500ff000
 PLANE_PA, PLANE2_PA = 0xfe33a000, 0xfe3d0000
 OSD_BYTES = 640 * 480 * 2
 W, H = 640, 480
-RED, WHITE, GREY, YELLOW, BOXBG = 0xf00f, 0xfffc, 0xccca, 0xfe0f, 0x000b
-
-# Pro 422 rows (offsets in page 0x03e34000): profile row + bitrate word for 4k24 4k30 hd24 hd30 hd60 hd120.
-AVC = [0x209, 0x079, 0x5f1, 0x529, 0x461, 0x2d1]
-BR = [0x21c, 0x08c, 0x604, 0x53c, 0x474, 0x2e4]
-STOCK_AVC = bytes([0x64, 0x33, 0x01, 0x00, 0x05, 0x07])
-P422_AVC = bytes([0x7a, 0x33, 0x02, 0x01, 0x04, 0x06])
-BR_200, BR_194, BR_STOCK = 0x2faf08, 0x2e40d1, 0x172068
-
-# libbackup.so 4.04 (real bytes of Backup_get_datasize / Backup_read, sha256 b6420f8f...), fake settings store.
-LIBB = 0x53000000
-LIBBACKUP = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_extracted_404/usr/lib/libbackup.so")
-B_DSIZE, B_READ = LIBB + 0x1174, LIBB + 0x1204
-ID_FPS, ID_FMT, ID_BR = 0x01070c9a, 0x01070c9c, 0x01070c9e
-MODE_HD24 = {ID_FMT: 1, ID_FPS: 3, ID_BR: 0x0a}
-MODE_4K24 = {ID_FMT: 6, ID_FPS: 3, ID_BR: 0x0e}
+COL_RED = (255, 0, 0, 255)
+COL_YELLOW = (255, 232, 0, 255)
 
 
 def guide_rect(gid):
@@ -62,7 +66,7 @@ def guide_rect(gid):
 
 
 class Cam:
-    def __init__(self, cfg=None, fingerprint=True, libbackup=True, bk_bytes_ok=True):
+    def __init__(self, cfg=None, isrec_fp=True, postrender_fp=True, existing_cb=0, in_scene=0):
         raw = MOD.read_bytes()
         (self.magic, ver, self.flags, name, csz, fnv, self.bss_size, self.on_off, self.off_off,
          self.nh) = struct.unpack_from("<III32sIIIIII", raw, 0)
@@ -78,7 +82,12 @@ class Cam:
             lo, hi = struct.unpack_from("<II", raw, pos)
             lname = raw[pos + 8: pos + 32].split(b"\0")[0].decode()
             self.libs.append(lname)
-            bias.append(LIVE_VU - lo if lname == "viewUnified2.so" else 0)
+            if lname == "viewUnified2.so":
+                bias.append(LIVE_VU - lo)
+            elif lname == "libObj.so":
+                bias.append(LIVE_OBJ - lo)
+            else:
+                bias.append(0)
             pos += 32
         self.relocs = []
         for _ in range(nrel):
@@ -91,31 +100,28 @@ class Cam:
         pos += 4  # RLC1 fnv
         self.smnu_pos = pos
         self.code_size = csz
+
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         uc.mem_map(MOD_BASE, 0x100000)
         uc.mem_map(STACK_TOP - 0x20000, 0x20000)
         uc.mem_map(ANON_BASE, 0x20000)
+        # OSD buffers mapped READ-ONLY to guarantee zero /dev/mem writes!
         for va in (OSD_VA, OSD2_VA):
-            uc.mem_map(va, 0x100000)
-        uc.mem_map(ENC_VA, 0x1000)
-        uc.mem_map(FS_VA, 0x1000)
-        uc.mem_map(LIVE_VU + 0x2ed000, 0x2000)
-        self.libbackup = libbackup
-        uc.mem_map(LIBB, 0x2000)
-        lb = bytearray(LIBBACKUP.read_bytes()[:0x1dfc])
-        if not bk_bytes_ok:
-            lb[0x1204 + 20] ^= 0xff
-        uc.mem_write(LIBB, bytes(lb))
-        self.store = dict(MODE_HD24)
-        self.bk_calls = []          # (fn, id)
-        self.bk_fail = False
+            uc.mem_map(va, 0x100000, UC_PROT_READ)
+        uc.mem_map(GFXENG_VA, 0x1000, UC_PROT_ALL)
+        uc.mem_map(CANVAS_VA, 0x1000, UC_PROT_ALL)
+        uc.mem_map(LIVE_VU + 0x2ed000, 0x2000, UC_PROT_READ | UC_PROT_EXEC)
+        for pg in (0x5e1000, 0x60d000, 0x611000, 0x612000, 0x812000):
+            uc.mem_map(LIVE_OBJ + pg, 0x1000, UC_PROT_READ | UC_PROT_EXEC)
+
         uc.mem_write(MOD_BASE, bytes(code))
-        uc.mem_write(ISREC, ISREC_FP if fingerprint else b"\x70\x47" * 8)
+        uc.mem_write(ISREC, ISREC_FP if isrec_fp else b"\x70\x47" * 8)
+        uc.mem_write(OBJ_POSTRENDER, POSTRENDER_FP if postrender_fp else b"\x70\x47" * 8)
+        uc.mem_write(GFXENG_VA + 0x22c, struct.pack("<I", existing_cb))
+        uc.mem_write(CANVAS_VA + 0x404, bytes([in_scene]))
         uc.mem_write(LR_SENT & ~0xfff, b"\0")
+
         self.bss = MOD_BASE + SYMS["symbols"]["__smod_bss"]
-        self.enc_stock()
-        self.fs_page(False)
-        # option bytes: defaults unless given
         self.set_cfg(cfg or self.defaults())
         self.maps_plane = PLANE_PA
         self.rec = 0
@@ -123,16 +129,21 @@ class Cam:
         self.log = []
         self.mmaps = []
         self.files = {}
+        self.sleeps = 0
         self.next_fd = 10
         self.bad_writes = []
         self.osd_writes = 0
         self.now_ms = 0
-        uc.hook_add(UC_HOOK_INTR, self._svc)
-        uc.hook_add(UC_HOOK_CODE, self._code, begin=ISREC, end=ISREC + 1)
-        uc.hook_add(UC_HOOK_CODE, self._bk, begin=LIBB, end=LIBB + 0x1fff)
-        uc.hook_add(UC_HOOK_MEM_WRITE, self._wr)
+        self.gfx_events = []      # ("scissor", ...), ("begin", ...), ("end",), ("rect", color, rect)
+        self.gfxeng_null = False
+        self.canvas_null = False
 
-    # ---- submenu table ----
+        uc.hook_add(UC_HOOK_INTR, self._svc)
+        uc.hook_add(UC_HOOK_CODE, self._isrec, begin=ISREC, end=ISREC + 1)
+        for fn_addr in (OBJ_GET_INST, OBJ_GET_CANVAS, OBJ_SET_SCISS, OBJ_BEGIN_SC, OBJ_END_SC, OBJ_FILL_RECT):
+            uc.hook_add(UC_HOOK_CODE, self._obj_api, begin=fn_addr, end=fn_addr + 1)
+        uc.hook_add(UC_HOOK_MEM_WRITE_PROT, self._wr_prot)
+
     def submenu(self):
         raw, p = self.raw, self.smnu_pos
         m, cnt, cfg_off, _r, cfg_call = struct.unpack_from("<IBBHI", raw, p)
@@ -151,70 +162,62 @@ class Cam:
     def set_cfg(self, cfg):
         self.uc.mem_write(self.bss, bytes(cfg))
 
-    def enc_stock(self):
-        page = bytearray(0x1000)
-        for a, b in zip(AVC, BR):
-            page[a:a + 6] = STOCK_AVC
-            page[b:b + 4] = struct.pack("<I", BR_STOCK)
-        self.uc.mem_write(ENC_VA, bytes(page))
+    def set_osd_opaque(self, opaque):
+        """Fill the emulated OSD buffer with transparent or opaque Sony menu pixels."""
+        self.uc.mem_protect(OSD_VA, 0x100000, UC_PROT_ALL)
+        px = struct.pack("<H", 0x222f if opaque else 0x0000)
+        self.uc.mem_write(OSD_VA, px * (W * H))
+        self.uc.mem_protect(OSD_VA, 0x100000, UC_PROT_READ)
 
-    def enc_p422(self):
-        page = bytearray(self.uc.mem_read(ENC_VA, 0x1000))
-        for i, (a, b) in enumerate(zip(AVC, BR)):
-            page[a:a + 6] = P422_AVC
-            page[b:b + 4] = struct.pack("<I", BR_194 if i in (2, 3, 4) else BR_200)
-        self.uc.mem_write(ENC_VA, bytes(page))
-
-    def fs_page(self, active):
-        self.uc.mem_write(FS_VA, struct.pack("<III", 0x5A50434C if active else 0, 0, 1 if active else 0))
-
-    # ---- hooks ----
-    def _wr(self, uc, access, addr, size, value, ud):
-        ok = (OSD_VA <= addr < OSD_VA + OSD_BYTES or OSD2_VA <= addr < OSD2_VA + OSD_BYTES or
-              MOD_BASE <= addr < MOD_BASE + 0x100000 or STACK_TOP - 0x20000 <= addr < STACK_TOP or
-              ANON_BASE <= addr < ANON_BASE + 0x20000)
-        if not ok:
-            self.bad_writes.append(addr)
-        if OSD_VA <= addr < OSD_VA + OSD_BYTES:
+    def _wr_prot(self, uc, access, addr, size, value, ud):
+        if OSD_VA <= addr < OSD_VA + OSD_BYTES or OSD2_VA <= addr < OSD2_VA + OSD_BYTES:
             self.osd_writes += 1
+        else:
+            self.bad_writes.append(addr)
+        return False
 
-    def _code(self, uc, addr, size, ud):
+    def _isrec(self, uc, addr, size, ud):
         self.isrec_calls += 1
         uc.reg_write(UC_ARM_REG_R0, self.rec)
-        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))   # return without running Sony code
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
 
-    def _bk(self, uc, addr, size, ud):
-        rid = uc.reg_read(UC_ARM_REG_R0)
-        if addr == B_DSIZE:
-            self.bk_calls.append(("dsize", rid))
-            ret = 1 if rid in self.store else -1
-        elif addr == B_READ:
-            self.bk_calls.append(("read", rid))
-            if self.bk_fail or rid not in self.store:
-                ret = -1
-            else:
-                uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([self.store[rid]]))
-                ret = 1
-        else:
-            raise AssertionError("ran libbackup code at +%#x" % (addr - LIBB))
-        uc.reg_write(UC_ARM_REG_R0, ret & 0xffffffff)
+    def _obj_api(self, uc, addr, size, ud):
+        r0 = uc.reg_read(UC_ARM_REG_R0)
+        r1 = uc.reg_read(UC_ARM_REG_R1)
+        r2 = uc.reg_read(UC_ARM_REG_R2)
+        r3 = uc.reg_read(UC_ARM_REG_R3)
+        if addr == OBJ_GET_INST:
+            uc.reg_write(UC_ARM_REG_R0, 0 if self.gfxeng_null else GFXENG_VA)
+        elif addr == OBJ_GET_CANVAS:
+            uc.reg_write(UC_ARM_REG_R0, 0 if self.canvas_null else CANVAS_VA)
+        elif addr == OBJ_SET_SCISS:
+            x = struct.unpack("<h", struct.pack("<H", r0 & 0xffff))[0]
+            y = struct.unpack("<h", struct.pack("<H", r1 & 0xffff))[0]
+            self.gfx_events.append(("scissor", x, y, r2 & 0xffff, r3 & 0xffff))
+        elif addr == OBJ_BEGIN_SC:
+            self.gfx_events.append(("begin", r0))
+        elif addr == OBJ_END_SC:
+            self.gfx_events.append(("end",))
+        elif addr == OBJ_FILL_RECT:
+            assert r0 == CANVAS_VA, f"fillRect bad canvas {r0:#x}"
+            col = tuple(uc.mem_read(r1, 4))
+            rect = struct.unpack("<hhhh", uc.mem_read(r2, 8))
+            self.gfx_events.append(("rect", col, rect))
         uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
 
     def _maps(self):
-        lines = ["00008000-00100000 r-xp 00000000 1f:00 1 /usr/bin/im.elf",
-                 "40000000-40096000 rw-s 22a80000 00:05 2 /dev/stream"]
+        lines = [
+            "00008000-00100000 r-xp 00000000 1f:00 1 /usr/bin/im.elf",
+            "40000000-40096000 rw-s 22a80000 00:05 2 /dev/stream",
+        ]
         if self.maps_plane:
             lines.append("4a000000-4a096000 rw-s %08x 00:05 3 /dev/mem" % self.maps_plane)
-        lines.append("4b000000-4b096000 r--s fe500000 00:05 3 /dev/mem")   # read-only: never chosen
-        lines.append("4c000000-4c002000 r-xp 00000000 1f:00 9 /usr/lib/libbackup.so.bak")   # wrong name: ignored
-        if self.libbackup:
-            lines.append("%08x-%08x r-xp 00000000 1f:00 7 /usr/lib/libbackup.so" % (LIBB, LIBB + 0x2000))
-            lines.append("%08x-%08x rw-p 00001dfc 1f:00 7 /usr/lib/libbackup.so" % (LIBB + 0x9000, LIBB + 0xa000))
+        lines.append("4b000000-4b096000 r--s fe500000 00:05 3 /dev/mem")
         return ("\n".join(lines) + "\n").encode()
 
     def _svc(self, uc, intno, ud):
-        r = [uc.reg_read(x) for x in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4,
-                                      UC_ARM_REG_R5)]
+        r = [uc.reg_read(x) for x in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                      UC_ARM_REG_R4, UC_ARM_REG_R5)]
         n = uc.reg_read(UC_ARM_REG_R7)
         ret = 0
         if n == 5:   # open
@@ -233,376 +236,218 @@ class Cam:
             data = bytes(uc.mem_read(r[1], r[2]))
             if self.files[r[0]][0].endswith("cinema_hud.log"):
                 self.log.append(data.decode().strip())
-            ret = r[2]
-        elif n == 6:
+            ret = len(data)
+        elif n == 6:  # close
             self.files.pop(r[0], None)
+            ret = 0
         elif n == 192:  # mmap2
-            fd = r[4] if r[4] < 0x80000000 else -1
-            pa = r[5] << 12
-            prot = r[2]
-            self.mmaps.append((pa if fd != -1 else None, r[1], prot))
-            if fd == -1:
+            length, prot, flags, fd, pgoff = r[1], r[2], r[3], r[4], r[5]
+            if flags & 0x20:  # MAP_ANONYMOUS
                 ret = ANON_BASE
-            elif pa == PLANE_PA:
-                ret = OSD_VA
-            elif pa == PLANE2_PA:
-                ret = OSD2_VA
-            elif pa == 0x03e34000:
-                ret = ENC_VA
-            elif pa == 0x04860000:
-                ret = FS_VA
             else:
-                ret = (-22) & 0xffffffff
+                pa = pgoff << 12
+                self.mmaps.append((pa, length, prot))
+                ret = OSD_VA if pa == PLANE_PA else OSD2_VA
+        elif n == 162:  # nanosleep
+            self.sleeps += 1
+            ret = 0
         elif n == 263:  # clock_gettime
             uc.mem_write(r[1], struct.pack("<II", self.now_ms // 1000, (self.now_ms % 1000) * 1000000))
-        elif n == 120:  # clone: parent path only
+            ret = 0
+        elif n == 120:  # clone (keeper thread: return fake tid without running thread)
             ret = 4242
+        elif n == 175:  # rt_sigprocmask
+            ret = 0
         uc.reg_write(UC_ARM_REG_R0, ret & 0xffffffff)
 
-    # ---- calls ----
-    def call(self, sym_off, *args):
+    def call(self, sym, *args):
         uc = self.uc
-        for reg, v in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2), args):
-            uc.reg_write(reg, v & 0xffffffff)
-        uc.reg_write(UC_ARM_REG_SP, STACK_TOP - 0x100)
+        uc.reg_write(UC_ARM_REG_SP, STACK_TOP - 64)
+        for i, a in enumerate(args):
+            uc.reg_write([UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3][i], a & 0xffffffff)
         uc.reg_write(UC_ARM_REG_LR, LR_SENT | 1)
-        uc.emu_start((MOD_BASE + sym_off) | 1, LR_SENT, count=60_000_000)
+        addr = MOD_BASE + SYMS["symbols"][sym]
+        uc.emu_start(addr | 1, LR_SENT, count=200000)
+        assert not self.bad_writes, f"bad writes: {[hex(x) for x in self.bad_writes]}"
+        assert self.osd_writes == 0, f"unexpected /dev/mem OSD write! count={self.osd_writes}"
+        return uc.reg_read(UC_ARM_REG_R0)
 
-    def on(self):
-        self.call(self.on_off & ~1, 1)
+    def post_render(self):
+        """Simulate Sony's GraphicsEngine::postRender calling our registered callback if enabled."""
+        en = self.uc.mem_read(GFXENG_VA + 0x231, 1)[0]
+        cb = struct.unpack("<I", self.uc.mem_read(GFXENG_VA + 0x22c, 4))[0]
+        if not en or not cb:
+            return False
+        uc = self.uc
+        uc.reg_write(UC_ARM_REG_SP, STACK_TOP - 64)
+        uc.reg_write(UC_ARM_REG_LR, LR_SENT | 1)
+        uc.emu_start(cb | 1, LR_SENT, count=200000)
+        assert not self.bad_writes, f"bad writes: {[hex(x) for x in self.bad_writes]}"
+        assert self.osd_writes == 0, f"unexpected /dev/mem OSD write! count={self.osd_writes}"
+        return True
 
-    def off(self):
-        self.call(self.off_off & ~1, 0)
-
-    def fast(self, now):
-        self.now_ms = now
-        self.call(SYMS["symbols"]["hud_fast"], now)
-
-    def step(self, now):
-        self.now_ms = now
-        self.call(SYMS["symbols"]["hud_step"], now)
-
-    def keeper_exited(self):
-        # struct hud_state at bss+16: magic, on, keeper -> clear keeper as the real thread would
-        self.uc.mem_write(self.bss + 16 + 8, b"\0\0\0\0")
-
-    def px(self, x, y, va=OSD_VA):
-        return struct.unpack("<H", self.uc.mem_read(va + (y * W + x) * 2, 2))[0]
-
-    def plane(self, va=OSD_VA):
-        return bytes(self.uc.mem_read(va, OSD_BYTES))
-
-    def fill_plane(self, value, va=OSD_VA):
-        self.uc.mem_write(va, struct.pack("<H", value) * (W * H))
-
-    def status_text(self):
-        """The status text the HUD drew last (struct hud_state.drawn.text in BSS)."""
-        raw = bytes(self.uc.mem_read(self.bss + 16, 256))
-        for key in (b"REC ", b"STBY"):
-            k = raw.find(key)
-            if k >= 0:
-                return raw[k:raw.index(b"\0", k)].decode()
-        return None
-
-    def count(self, colour, va=OSD_VA):
-        p = self.plane(va)
-        c = struct.pack("<H", colour)
-        return sum(1 for i in range(0, len(p), 2) if p[i:i + 2] == c)
+    def ge_slot(self):
+        cb = struct.unpack("<I", self.uc.mem_read(GFXENG_VA + 0x22c, 4))[0]
+        en = self.uc.mem_read(GFXENG_VA + 0x231, 1)[0]
+        return cb, en
 
 
-CFG = dict(FRAME=0, BLINK=1, SOCIAL=2)
-
-
-def cfg(**kw):
-    c = [2, 0, 0]
-    for k, v in kw.items():
-        c[CFG[k]] = v
-    return c
-
-
-class T(unittest.TestCase):
-    def test_01_header_and_submenu(self):
+class TestCinemaHudGpu(unittest.TestCase):
+    def test_01_header_submenu_relocs(self):
         c = Cam()
-        self.assertEqual(c.magic, 0x444f4d53)
         self.assertEqual(c.name, "Cinema HUD")
-        self.assertTrue(c.flags & 4 and c.flags & 32, hex(c.flags))     # RLC1 + SMNU
-        self.assertFalse(c.flags & 16)                                    # not an action item
-        self.assertEqual(c.nh, 0, "no hooks")
+        self.assertEqual(c.nh, 0)  # zero .text hooks!
+        self.assertEqual(len(c.relocs), 8)
+        libs = [lib for _, lib, _ in c.relocs]
+        self.assertEqual(libs.count("viewUnified2.so"), 1)
+        self.assertEqual(libs.count("libObj.so"), 7)
         m, cfg_off, cfg_call, items = c.submenu()
         self.assertEqual(m, 0x554e4d53)
         self.assertEqual(cfg_off, 0)
-        self.assertEqual(cfg_call & ~1, SYMS["symbols"]["hud_cfg"] & ~1)
-        self.assertEqual([i[0] for i in items], ["Red Frame", "Frame Blink", "Social Guide"])
-        self.assertEqual(items[0][2], ["Off", "Thin", "Medium", "Thick"])
-        self.assertEqual(items[2][2], ["Off", "1:1", "4:5", "9:16"])
-        self.assertEqual([i[1] for i in items], [2, 0, 0])
+        self.assertEqual([lbl for lbl, _, _ in items], ["Red Frame", "Frame Blink", "Social Guide"])
 
-    def test_02_reloc_single_vu_word(self):
+    def test_02_register_and_unregister_postrender(self):
         c = Cam()
-        self.assertEqual(c.libs, ["viewUnified2.so"])
-        self.assertEqual(len(c.relocs), 1)
-        off, lib, old = c.relocs[0]
-        self.assertEqual(off, SYMS["symbols"]["hud_vu_api"])
-        self.assertEqual(old, REF_VU + 0x2eddb3)
-        live = struct.unpack("<I", c.uc.mem_read(MOD_BASE + off, 4))[0]
-        self.assertEqual(live, LIVE_VU + 0x2eddb3)
+        c.call("hud_life", 1)
+        cb, en = c.ge_slot()
+        expected_cb = (MOD_BASE + SYMS["symbols"]["hud_post_render_cb"]) | 1
+        self.assertEqual(cb, expected_cb)
+        self.assertEqual(en, 1)
+        self.assertTrue(any("hud_prfp 00000001" in x for x in c.log), c.log)
+        self.assertTrue(any("hud_pr_reg" in x for x in c.log))
+        # Turn OFF: cleanly unregisters
+        c.call("hud_life", 0)
+        cb, en = c.ge_slot()
+        self.assertEqual((cb, en), (0, 0))
 
-    def test_03_on_maps_only_plane_and_stack(self):
-        c = Cam(cfg(SOCIAL=1))
-        c.on()
-        self.assertIn("hud_keeper 00001092", c.log)
-        c.rec = 1
-        for t in range(0, 5000, 50):
-            c.step(t)
-        self.assertEqual([pa for pa, sz, prot in c.mmaps if pa is not None], [PLANE_PA],
-                         "nothing mapped but the movie plane (no Pro 422 / FS3D / neighbour maps)")
-        self.assertEqual(c.bk_calls, [], "libbackup never called")
-        self.assertFalse([l for l in c.log if l.startswith(("hud_bk", "hud_mode", "od_"))], c.log)
-        self.assertFalse(c.bad_writes)
+    def test_03_bad_postrender_fingerprint_fails_closed(self):
+        c = Cam(postrender_fp=False)
+        c.call("hud_life", 1)
+        self.assertEqual(c.ge_slot(), (0, 0))
+        self.assertTrue(any("hud_prfp 00000000" in x for x in c.log), c.log)
 
-    def test_04_no_plane_no_draw_no_query(self):
-        c = Cam()
-        c.maps_plane = 0
-        c.on()
-        c.rec = 1
-        for t in range(0, 3000, 50):
-            c.step(t)
-        self.assertEqual(c.isrec_calls, 0, "query only while the movie plane is shown")
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES)
-        self.assertFalse(c.bad_writes)
+    def test_04_never_clobbers_existing_callback(self):
+        c = Cam(existing_cb=0x12345679)
+        c.call("hud_life", 1)
+        self.assertEqual(c.ge_slot(), (0x12345679, 0))
+        self.assertTrue(any("hud_pr_busy" in x for x in c.log))
+        c.call("hud_life", 0)
+        self.assertEqual(c.ge_slot(), (0x12345679, 0))
 
-    def test_05_standby_draws_nothing(self):
-        c = Cam()
-        c.on()
-        c.step(1000)
-        self.assertGreater(c.isrec_calls, 0)
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "no frame, no status text, no guides in standby")
-        self.assertIn("hud_plane fe33a000", c.log)
-        self.assertFalse(c.bad_writes)
-
-    def test_06_record_frame_medium_and_erase(self):
-        c = Cam()
-        c.on()
-        c.step(0)
-        c.rec = 1
-        c.step(300)
-        self.assertIn("hud_rec 00000001", c.log)
-        for x, y in ((0, 0), (3, 3), (639, 479), (636, 0), (0, 476), (320, 2)):
-            self.assertEqual(c.px(x, y), RED, (x, y))
-        self.assertEqual(c.px(4, 4), 0)
-        self.assertEqual(c.count(RED), 640 * 480 - 632 * 472, "only the frame: no red REC text")
+    def test_05_red_frame_rec_and_standby(self):
+        c = Cam(cfg=[2, 0, 0], in_scene=0)  # Medium (4px) Red Frame, no blink, no social
+        c.call("hud_life", 1)
+        # Standby: rec = 0 -> nothing drawn
         c.rec = 0
-        c.step(600)
-        self.assertIn("hud_rec 00000000", c.log)
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "frame fully erased after stop")
-        self.assertFalse(c.bad_writes)
+        c.call("hud_step", 100)
+        self.assertEqual(c.mmaps[0][2], 1)  # PROT_READ only!
+        c.gfx_events.clear()
+        self.assertTrue(c.post_render())
+        self.assertEqual(c.gfx_events, [])
 
-    def test_07_thickness_options(self):
-        for opt, t in ((1, 2), (2, 4), (3, 8)):
-            c = Cam(cfg(FRAME=opt))
-            c.on()
-            c.rec = 1
-            c.step(0)
-            self.assertEqual(c.count(RED), 640 * 480 - (640 - 2 * t) * (480 - 2 * t), opt)
-        c = Cam(cfg(FRAME=0))
-        c.on()
+        # Recording: rec = 1 -> 4 red border rects wrapped in scissor + begin_scene(NULL) + end_scene
         c.rec = 1
-        c.step(0)
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "frame Off")
+        c.call("hud_step", 400)
+        c.gfx_events.clear()
+        self.assertTrue(c.post_render())
+        self.assertEqual(c.gfx_events[0], ("scissor", 0, 0, 640, 480))
+        self.assertEqual(c.gfx_events[1], ("begin", 0))
+        self.assertEqual(c.gfx_events[-1], ("end",))
+        rects = [e for e in c.gfx_events if e[0] == "rect"]
+        self.assertEqual(rects, [
+            ("rect", COL_RED, (0, 0, 640, 4)),
+            ("rect", COL_RED, (0, 476, 640, 4)),
+            ("rect", COL_RED, (0, 4, 4, 472)),
+            ("rect", COL_RED, (636, 4, 4, 472)),
+        ])
 
-    def test_08_blink(self):
-        c = Cam(cfg(BLINK=1))
-        c.on()
+    def test_06_in_scene_already_active_skips_begin_end(self):
+        c = Cam(cfg=[1, 0, 0], in_scene=1)  # Thin (2px) Red Frame, already in scene
+        c.call("hud_life", 1)
         c.rec = 1
-        c.step(0)
-        self.assertEqual(c.px(0, 0), RED)
-        c.step(500)      # (500/500)&1 = 1 -> off phase
-        self.assertEqual(c.px(0, 0), 0)
-        c.step(1000)
-        self.assertEqual(c.px(0, 0), RED)
+        c.call("hud_step", 100)
+        c.gfx_events.clear()
+        self.assertTrue(c.post_render())
+        self.assertEqual(c.gfx_events[0], ("scissor", 0, 0, 640, 480))
+        self.assertFalse(any(e[0] in ("begin", "end") for e in c.gfx_events))
+        rects = [e for e in c.gfx_events if e[0] == "rect"]
+        self.assertEqual(len(rects), 4)
+        self.assertEqual(rects[0], ("rect", COL_RED, (0, 0, 640, 2)))
 
-    def test_09_social_guides_geometry_and_bounds(self):
+    def test_07_frame_blink_and_thicknesses(self):
+        c = Cam(cfg=[3, 1, 0], in_scene=0)  # Thick (8px), Blink ON
+        c.call("hud_life", 1)
+        c.rec = 1
+        c.call("hud_step", 100)  # 100/500 = 0 -> visible
+        c.gfx_events.clear()
+        c.post_render()
+        rects = [e for e in c.gfx_events if e[0] == "rect"]
+        self.assertEqual(rects[0], ("rect", COL_RED, (0, 0, 640, 8)))
+
+        c.call("hud_step", 600)  # 600/500 = 1 -> blink off
+        c.gfx_events.clear()
+        c.post_render()
+        self.assertEqual(c.gfx_events, [])
+
+    def test_08_social_guides_and_combined(self):
         for opt, gid in ((1, 4), (2, 5), (3, 6)):
-            c = Cam(cfg(FRAME=0, SOCIAL=opt))
-            c.on()
-            c.step(0)
-            x, y, w, h = guide_rect(gid)
-            self.assertEqual(c.px(x, y), YELLOW, (opt, x, y))
-            self.assertEqual(c.px(x + w - 1, y + h - 1), YELLOW)
-            self.assertEqual(c.px(x + 2, y + 2), 0, "outline only, 2 px")
-            self.assertEqual(c.px(x + w // 2, y + h // 2), 0)
-            if x:
-                self.assertEqual(c.px(x - 1, y + 100), 0)
-            self.assertEqual(c.count(YELLOW), 2 * w * 2 + 2 * (h - 4) * 2, "only the guide")
-            self.assertFalse(c.bad_writes)
-        self.assertEqual(guide_rect(6), (218, 37, 203, 405))
+            c = Cam(cfg=[2, 0, opt], in_scene=0)
+            c.call("hud_life", 1)
+            c.rec = 1
+            c.call("hud_step", 100)
+            c.gfx_events.clear()
+            c.post_render()
+            rects = [e for e in c.gfx_events if e[0] == "rect"]
+            self.assertEqual(len(rects), 8)  # 4 yellow social + 4 red frame
+            gx, gy, gw, gh = guide_rect(gid)
+            self.assertEqual(rects[0], ("rect", COL_YELLOW, (gx, gy, gw, 2)))
+            self.assertEqual(rects[1], ("rect", COL_YELLOW, (gx, gy + gh - 2, gw, 2)))
+            self.assertEqual(rects[4], ("rect", COL_RED, (0, 0, 640, 4)))
 
-    def test_10_guide_switch_and_off_erases(self):
-        c = Cam(cfg(FRAME=0, SOCIAL=1))
-        c.on()
-        c.step(0)
-        c.set_cfg(cfg(FRAME=0, SOCIAL=3))
-        c.step(50)
-        x, y, w, h = guide_rect(6)
-        self.assertEqual(c.px(x, y), YELLOW)
-        x1, y1, w1, h1 = guide_rect(4)
-        self.assertEqual(c.px(x1, y1 + 50), 0, "old guide erased")
-        c.set_cfg(cfg(FRAME=0, SOCIAL=0))
-        c.step(100)
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES, "guide Off erases it")
-
-    def test_11_busy_overlay_stops_drawing(self):
-        c = Cam(cfg(SOCIAL=1))
-        c.on()
-        c.step(0)
-        c.fill_plane(0x222f)        # Sony menu paints the plane opaque
-        before = c.plane()
-        c.step(50)
-        self.assertIn("hud_busy 00000001", c.log)
-        self.assertEqual(c.plane(), before, "no pixel written over the menu")
-        c.fill_plane(0)
-        c.step(100)
-        self.assertIn("hud_busy 00000000", c.log)
-        x, y, w, h = guide_rect(4)
-        self.assertEqual(c.px(x, y), YELLOW, "drawing resumes")
-
-    def test_12_off_erases_everything(self):
-        c = Cam(cfg(FRAME=3, SOCIAL=3))
-        c.on()
+    def test_09_overlay_busy_and_photo_mode_suppress_draw(self):
+        c = Cam(cfg=[2, 0, 1], in_scene=0)
+        c.call("hud_life", 1)
         c.rec = 1
-        c.step(0)
-        self.assertNotEqual(c.plane(), b"\0" * OSD_BYTES)
-        c.off()
-        self.assertEqual(c.plane(), b"\0" * OSD_BYTES)
-        self.assertTrue(any(l.startswith("hud_off") for l in c.log))
-        self.assertFalse(c.bad_writes)
+        c.set_osd_opaque(True)
+        c.call("hud_step", 100)
+        c.gfx_events.clear()
+        c.post_render()
+        self.assertEqual(c.gfx_events, [])
 
-    def test_13_off_when_plane_gone_writes_nothing(self):
-        c = Cam(cfg(SOCIAL=1))
-        c.on()
-        c.step(0)
-        snap = c.plane()
+        c.set_osd_opaque(False)
+        c.call("hud_step", 200)
+        c.gfx_events.clear()
+        c.post_render()
+        self.assertEqual(len([e for e in c.gfx_events if e[0] == "rect"]), 8)
+
+        # Leave movie mode (no /dev/mem plane) -> stops drawing immediately
         c.maps_plane = 0
-        c.off()
-        self.assertEqual(c.plane(), snap, "unlisted plane is never written")
+        c.call("hud_step", 800)
+        c.gfx_events.clear()
+        c.post_render()
+        self.assertEqual(c.gfx_events, [])
 
-    def test_14_plane_moves(self):
-        c = Cam(cfg(FRAME=0, SOCIAL=2))
-        c.on()
-        c.step(0)
-        snap = c.plane()
-        c.maps_plane = PLANE2_PA
-        c.step(600)
-        self.assertIn("hud_plane fe3d0000", c.log)
-        self.assertEqual(c.plane(), snap, "old plane untouched after the move")
-        x, y, w, h = guide_rect(5)
-        self.assertEqual(c.px(x, y, OSD2_VA), YELLOW)
-
-    def test_15_repeated_on_off(self):
-        c = Cam(cfg(SOCIAL=3))
-        for i in range(10):
-            c.keeper_exited()
-            c.on()
-            c.rec = i & 1
-            c.step(i * 1000)
-            c.off()
-            self.assertEqual(c.plane(), b"\0" * OSD_BYTES, i)
-        self.assertEqual(sum(1 for l in c.log if l.startswith("hud_keeper ")), 10)
-        self.assertEqual(sum(1 for pa, sz, p in c.mmaps if pa == PLANE_PA), 1, "one own map per PA, reused")
-        self.assertFalse(c.bad_writes)
-
-    def test_16_no_second_keeper_while_first_runs(self):
-        c = Cam()
-        c.on()
-        c.off()            # keeper flag still set (thread did not exit in time)
-        c.on()
-        self.assertEqual(sum(1 for l in c.log if l.startswith("hud_keeper ")), 1)
-
-    def test_17_cfg_callback_logs_only(self):
-        c = Cam()
-        c.on()
-        snap = c.plane()
-        c.call(SYMS["symbols"]["hud_cfg"] & ~1, 2)
-        self.assertTrue(any(l.startswith("hud_cfg 0002") for l in c.log), c.log)
-        self.assertEqual(c.plane(), snap)
-
-    def test_18_fingerprint_mismatch_fails_closed(self):
-        c = Cam(cfg(SOCIAL=1), fingerprint=False)
-        c.on()
-        self.assertIn("hud_qfp 00000000", c.log)
+    def test_10_bad_isrec_fp_suppresses_red_frame_only(self):
+        c = Cam(cfg=[2, 0, 1], isrec_fp=False)
+        c.call("hud_life", 1)
         c.rec = 1
-        for t in range(0, 2000, 50):
-            c.step(t)
-        self.assertEqual(c.isrec_calls, 0, "never call a function whose bytes are not the 4.04 ones")
-        self.assertEqual(c.count(RED), 0, "no red frame without a trusted recording state")
-        x, y, w, h = guide_rect(4)
-        self.assertEqual(c.px(x, y), YELLOW, "guides still work")
+        c.call("hud_step", 100)
+        self.assertEqual(c.isrec_calls, 0)
+        c.gfx_events.clear()
+        c.post_render()
+        rects = [e for e in c.gfx_events if e[0] == "rect"]
+        self.assertEqual(len(rects), 4)
+        self.assertTrue(all(r[1] == COL_YELLOW for r in rects))
 
-    def test_19_fingerprint_ok_logged(self):
-        c = Cam()
-        c.on()
-        self.assertIn("hud_qfp 00000001", c.log)
-
-    # ---- wipe follower (Sony clears and redraws the single movie plane in place) ----
-    def test_20_wipe_follow_restores_every_combination(self):
-        for f in (0, 1, 2, 3):
-            for so in (0, 1, 2, 3):
-                if not (f or so):
-                    continue
-                kw = dict(FRAME=f, SOCIAL=so)
-                c = Cam(cfg(**kw))
-                c.on()
-                c.rec = 1
-                c.step(0)
-                c.step(100)
-                want = c.plane()
-                c.osd_writes = 0
-                for t in (110, 120, 130):
-                    c.fast(t)
-                self.assertEqual(c.osd_writes, 0, f"intact: nothing written {kw}")
-                c.fill_plane(0)
-                c.fast(140)
-                self.assertEqual(c.plane(), want, f"wipe: exact redraw {kw}")
-                c.osd_writes = 0
-                c.fast(150)
-                self.assertEqual(c.osd_writes, 0, f"after redraw: intact again {kw}")
-                self.assertFalse(c.bad_writes)
-
-    def test_21_no_redraw_behind_menu_or_when_off(self):
-        c = Cam(cfg(SOCIAL=2))
-        c.on()
-        c.step(0)
-        c.fill_plane(0x123f)                         # Sony menu
-        c.step(50)
-        c.osd_writes = 0
-        c.fast(60)
-        self.assertEqual(c.osd_writes, 0)
-        c.fill_plane(0)
-        c.step(100)
-        c.off()
-        c.fill_plane(0)
-        c.osd_writes = 0
-        c.fast(200)
-        self.assertEqual(c.osd_writes, 0, "OFF: nothing redrawn")
-
-    def test_22_wipe_counter_logged(self):
-        c = Cam(cfg(SOCIAL=1))
-        c.on()
-        c.step(1)
-        t = 1
-        for i in range(1100):
-            t += 10
-            if i % 4 == 0:
-                c.fill_plane(0)
-            if i % 5 == 0:
-                c.step(t)
-            else:
-                c.fast(t)
-        lines = [l for l in c.log if l.startswith("hud_wipes ")]
-        self.assertEqual(len(lines), 1, c.log)
-        v = int(lines[0].split()[1], 16)
-        self.assertGreater(v >> 16, 100)
-        self.assertGreater(v & 0xffff, 700)
+    def test_11_periodic_pr_log(self):
+        c = Cam(cfg=[2, 0, 1], in_scene=1)
+        c.call("hud_life", 1)
+        c.call("hud_step", 100)
+        c.post_render()
+        c.post_render()
+        c.call("hud_step", 10200)
+        self.assertTrue(any("hud_pr 00020002" in x for x in c.log), c.log)
+        self.assertTrue(any("hud_pr_sc 00000002" in x for x in c.log), c.log)
 
 
 if __name__ == "__main__":
