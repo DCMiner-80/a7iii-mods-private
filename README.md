@@ -92,12 +92,23 @@ python3 -m venv .venv
    ..\..\.venv\Scripts\python.exe run_a7m3_ram_test.py --run
    ```
 
-### 4. Android (USB OTG, Experimental)
-**[Download Android APK (Google Drive)](https://drive.google.com/file/d/1ixkIsl_-7M-9J4Jrmai3Ga4IBCM6VR0E/view?usp=drivesdk)** *(source on [`android-mod-installer`](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android))*
+### 4. Android Mod Installer (USB OTG, Experimental)
+**[Download Android Mod Installer APK (Google Drive)](https://drive.google.com/file/d/1VVinSXCSQR8FPWaQTiIj3adQPrvwd5h8/view?usp=sharing)** *(source on [`android-mod-installer`](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android))*
 
-1. Prepare camera (step 1, **both SD slots empty**). Connect via USB OTG data cable and grant USB permission.
-2. Tap **Apply Mods** once; do not unplug until transfer finishes.
-3. Disconnect USB, verify **MENU → MODS**, then reconnect within 5 minutes for automatic read-only receipt check. Reinsert SD cards while powered off.
+**Requirements:** Android 9+ phone with USB OTG support and a reliable USB-C / OTG data cable (not charge-only).
+
+1. **Install the APK:** Download from the Google Drive link above, tap the `.apk`, and allow *Install unknown apps* when prompted.
+2. **Prepare the camera:**
+   - Confirm **ILCE-7M3 FW 4.04**, charged battery, and **remove both SD cards** (required for Android).
+   - Pull the battery for **10–15 s**, reinsert, and power ON.
+   - Set **Bluetooth Function = Off** (power-cycle if it was on) and **USB Connection = Mass Storage**.
+3. **Connect & install:**
+   - Plug the camera into your phone via USB OTG, open **A7 III MODS**, and tap **Allow** on Android's USB permission prompt.
+   - Tap **Apply Mods** once and wait until the transfer finishes — do not unplug or tap again while transferring.
+4. **Verify & finish:**
+   - Unplug USB (keep battery inserted) and check **MENU → tab 7 (MODS)**.
+   - Optional receipt check: reconnect USB within 5 minutes while the app is open and grant USB permission for automatic read-only verification.
+   - Power OFF the camera, reinsert your SD cards, power ON, and test before important shoots.
 
 ### 5. Return to Stock / Troubleshooting
 - **Return to stock:** stop recording, power OFF, pull battery **10–15 s**, reinsert.
