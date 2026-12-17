@@ -206,29 +206,62 @@ static int phys_write(int fd, uint32_t pa, const void *in, uint32_t len) {
  * a random word passes with p ~ 2.5%, a block of real data never does). The kit window counts as
  * free only if every word of it AND of a 64 KiB guard on each side is fill: any other word refuses. */
 #define RTOS_FILL      0xAAAAAAAAu
-#define FILL_MAX_BITS  10u
+#define FILL_SOFT_BITS 10u   /* normal single-word decay ceiling */
+#define FILL_HARD_BITS 13u   /* max isolated single-word DRAM decay (seen: 11 bits on two A7 III units) */
+#define FILL_CHUNK_MAX 384u  /* <= 6.0 bits/word average across a 64-word (256 B) chunk */
 #define KIT_GUARD      0x00010000u
 static uint32_t popcount32(uint32_t v) {
     uint32_t n = 0u;
     while (v) { v &= v - 1u; n++; }
     return n;
 }
-static int is_fill(uint32_t w) {
-    return w == 0u || popcount32(w ^ RTOS_FILL) <= FILL_MAX_BITS;
+static uint32_t fill_bits(uint32_t w) {
+    return w == 0u ? 0u : popcount32(w ^ RTOS_FILL);
+}
+/* Two-tier DRAM fill check over a contiguous span of words:
+ *  - rejects any word > FILL_HARD_BITS (13) bits off 0xAAAAAAAA,
+ *  - rejects any 2 consecutive words > FILL_SOFT_BITS (10) bits off 0xAAAAAAAA,
+ *  - rejects any 64-word (256 B) chunk whose sum of bit flips exceeds FILL_CHUNK_MAX (384, avg > 6 bits/word).
+ * Allows isolated 11-13 bit DRAM decay words (e.g. 0xacee4acc) while still rejecting real RTOS writes. */
+static int fill_span_ok(const volatile uint32_t *words, uint32_t count,
+                        uint32_t *prev_soft, uint32_t *fail_idx, uint32_t *max_bits) {
+    uint32_t chunk_sum = 0u, chunk_n = 0u;
+    for (uint32_t i = 0u; i < count; i++) {
+        uint32_t b = fill_bits(words[i]);
+        if (max_bits && b > *max_bits) *max_bits = b;
+        if (b > FILL_HARD_BITS || (b > FILL_SOFT_BITS && *prev_soft)) {
+            if (fail_idx) *fail_idx = i;
+            return 0;
+        }
+        *prev_soft = (b > FILL_SOFT_BITS) ? 1u : 0u;
+        chunk_sum += b;
+        if (++chunk_n == 64u) {
+            if (chunk_sum > FILL_CHUNK_MAX) {
+                if (fail_idx) *fail_idx = i - 63u;
+                return 0;
+            }
+            chunk_sum = 0u;
+            chunk_n = 0u;
+        }
+    }
+    if (chunk_n && chunk_sum > chunk_n * 6u) {
+        if (fail_idx) *fail_idx = count - chunk_n;
+        return 0;
+    }
+    return 1;
 }
 static int region_is_free(int mfd, uint32_t *first_nz, uint32_t *max_bits) {
     uint32_t buf[64];
     uint32_t start = ZVP_COLOR_SHM_PA - KIT_GUARD;
     uint32_t end = ZVP_COLOR_SHM_PA + ZVP_COLOR_SHM_SIZE + ZVP_COLOR_CODE_SIZE + KIT_GUARD;
+    uint32_t prev_soft = 0u;
     *max_bits = 0u;
     for (uint32_t pa = start; pa < end; pa += sizeof(buf)) {
         if (phys_read(mfd, pa, buf, sizeof(buf)) != 0) return -1;
-        for (uint32_t i = 0u; i < 64u; i++) {
-            if (!is_fill(buf[i])) { *first_nz = pa + i * 4u; return 0; }
-            if (buf[i]) {
-                uint32_t b = popcount32(buf[i] ^ RTOS_FILL);
-                if (b > *max_bits) *max_bits = b;
-            }
+        uint32_t fi = 0u;
+        if (!fill_span_ok(buf, 64u, &prev_soft, &fi, max_bits)) {
+            *first_nz = pa + fi * 4u;
+            return 0;
         }
     }
     return 1;
@@ -337,14 +370,26 @@ static int kit_check(volatile struct fs3d_state *s, int from) {
         for (uint32_t i = 0u; i < A7M3_COLOR_BLOB_SIZE; i++)
             if (c[i] != A7M3_COLOR_BLOB[i]) { s->trip_pa = ZVP_COLOR_CODE_PA + i; return 2; }
     }
-    for (uint32_t pa = code_tail; pa < code_end; pa += 4u)
-        if (!is_fill(kit_word(s, pa))) { s->trip_pa = pa; return 3; }
+    uint32_t prev_soft = 0u, fi = 0u;
+    if (!fill_span_ok((const volatile uint32_t *)(uintptr_t)(s->kit_ro + (code_tail - KIT_LO)),
+                      (code_end - code_tail) / 4u, &prev_soft, &fi, 0)) {
+        s->trip_pa = code_tail + fi * 4u;
+        return 3;
+    }
     for (uint32_t pa = shm_tail; pa < ZVP_COLOR_SHM_PA + ZVP_COLOR_SHM_SIZE; pa += 4u)
         if (kit_word(s, pa)) { s->trip_pa = pa; return 4; }
-    for (uint32_t pa = KIT_LO; pa < ZVP_COLOR_SHM_PA; pa += 4u)
-        if (!is_fill(kit_word(s, pa))) { s->trip_pa = pa; return 5; }
-    for (uint32_t pa = code_end; pa < KIT_HI; pa += 4u)
-        if (!is_fill(kit_word(s, pa))) { s->trip_pa = pa; return 5; }
+    prev_soft = 0u;
+    if (!fill_span_ok((const volatile uint32_t *)(uintptr_t)s->kit_ro,
+                      (ZVP_COLOR_SHM_PA - KIT_LO) / 4u, &prev_soft, &fi, 0)) {
+        s->trip_pa = KIT_LO + fi * 4u;
+        return 5;
+    }
+    prev_soft = 0u;
+    if (!fill_span_ok((const volatile uint32_t *)(uintptr_t)(s->kit_ro + (code_end - KIT_LO)),
+                      (KIT_HI - code_end) / 4u, &prev_soft, &fi, 0)) {
+        s->trip_pa = code_end + fi * 4u;
+        return 5;
+    }
     return 0;
 }
 
@@ -398,8 +443,9 @@ static void stock_from_shm(volatile struct fs3d_state *s, int mfd, const uint32_
 }
 
 /* Stock vtables first (the RTOS stops calling the kit), then the stock EC dir; written twice 100 ms apart so a
- * hook call already in flight cannot leave its EC redirection behind. The kit stays in RAM, untouched. */
-static int kit_unhook(volatile struct fs3d_state *s) {
+ * hook call already in flight cannot leave its EC redirection behind. When wipe_kit != 0 (clean user OFF, never
+ * on a foreign-data watchdog trip), also zero our own 32 KiB SHM + CODE window so nothing remains in RAM. */
+static int kit_unhook(volatile struct fs3d_state *s, int wipe_kit) {
     if (!s->stock_valid) { log_line("unhook_nostock", 0u); return -1; }
     int mfd = (int)sc3(5, (long)"/dev/mem", 0x101002, 0);
     if (mfd < 0) { log_line("unhook_err", (uint32_t)(-mfd)); return -1; }
@@ -413,6 +459,13 @@ static int kit_unhook(volatile struct fs3d_state *s) {
         if (phys_write(mfd, ZVP_COLOR_VMA_TO_PA(ZVP_COLOR_CC_VTABLE_B_VA), b, sizeof(b)) != 0) rc = -3;
         if (phys_write(mfd, ZVP_COLOR_VMA_TO_PA(ZVP_COLOR_EC_DIR_VA), ec, sizeof(ec)) != 0) rc = -4;
         if (!pass) nap_ms(100);
+    }
+    if (wipe_kit && rc == 0) {
+        uint32_t zeros[64];
+        for (uint32_t i = 0u; i < 64u; i++) zeros[i] = 0u;
+        uint32_t total = ZVP_COLOR_SHM_SIZE + ZVP_COLOR_CODE_SIZE;
+        for (uint32_t off = 0u; off < total; off += sizeof(zeros))
+            phys_write(mfd, ZVP_COLOR_SHM_PA + off, zeros, sizeof(zeros));
     }
     sc3(6, mfd, 0, 0);
     s->hook_ready = 0u;
@@ -448,13 +501,13 @@ static void fs3d_watch(void) {
             if (why) {
                 s->tripped = 1u;
                 s->install_err = ERR_TRIPPED;
-                kit_unhook(s);
+                kit_unhook(s, 0);
                 log_line("kit_trip", (uint32_t)why);
                 log_line("kit_trip_pa", s->trip_pa);
                 log_line("kit_trip_word", kit_word(s, s->trip_pa & ~3u));
                 done = 1;
             } else if (!s->is_on && kit_clean(s)) {
-                if (kit_unhook(s) == 0) log_line("unhooked", 0u);
+                if (kit_unhook(s, 1) == 0) log_line("unhooked", 0u);
                 done = 1;
             }
         }

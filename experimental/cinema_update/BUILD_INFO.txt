@@ -1,9 +1,9 @@
 EXPERIMENTAL Cinema Update pack (branch cinema-update). Not a stable release.
-MLV2.TAR  286720 B  d5c3b97bc551383919b62ca812c3dc318d25f3fdbaf5c6bd47b10f5ebf9de5ec
-libJit.so 17116 B  c5e175c497eeb0e5d2c9a2beddd235d8a58331d967195f78b413b654c10bb194
+MLV2.TAR  286720 B  ae20e0869fcf183b98cb0acd00bed9c6985adda2ec964a384297bc4eed8fd2ed
+libJit.so 17116 B  aefaedb51d80cd2e06da1e5367b891ba5ad49003a1e608aa6db9401aae217f9d
   Pro422Advanced.mod     Pro 422 Advanced       6220 B  hooks []
   CinemaHUD.mod          Cinema HUD             5604 B  hooks []
-  FilmSims3D.mod         Film Sims 3D         158568 B  hooks ['0x06b23f9c']
+  FilmSims3D.mod         Film Sims 3D         158756 B  hooks ['0x06b23f9c']
   RecipeLab.mod          Recipe Lab             9220 B  hooks ['0x06b23f88']
   ArriCurves.mod         Arri Curves            1140 B  hooks []
   MenuTouchFull.mod      Full Touch Menu        5104 B  hooks ['0x068a6dd8', '0x068a6ee4']

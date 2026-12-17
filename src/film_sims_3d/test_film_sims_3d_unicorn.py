@@ -716,9 +716,10 @@ def main():
     assert not run_watch(3) and hooked(), "a dirty coord keeps the hook (it restores stock)"
     mu.mem_write(SHM_STOCK_SAVE + 5, b"\0")                                       # hook restored it
     assert run_watch(3) and not hooked() and tables_stock() and "unhooked 00000000" in log_text(), log_text()
+    assert bytes(mu.mem_read(KIT, KIT_LEN)) == bytes(KIT_LEN), "clean OFF unhook must zero the 32 KiB kit RAM"
     arm()
-    assert hooked() and u32(INSTALL_ERR) == 0, "ON after the OFF unhook re-hooks"
-    print("FS3D OFF: unhooked once the stock colour is fully restored, re-hooked on ON: OK")
+    assert hooked() and u32(INSTALL_ERR) == 0, "ON after the OFF unhook+wipe installs cleanly"
+    print("FS3D OFF: unhooked + 32 KiB RAM wiped once stock colour restored, re-installed on ON: OK")
     # W6: kit hooked by an earlier load (no stock copy in this load): rebuilt from the SHM originals, exact stock
     mu.mem_write(STOCK_VALID, struct.pack("<I", 0))
     mu.mem_write(st + 128, bytes(4 * (8 + 24 + 72)))
@@ -809,8 +810,9 @@ def main():
     assert u32(INSTALL_ERR) == 0 and hooked(), "data outside the guards is not our business"
     print("Guard margins: data inside refuses (ERR 25, nothing written), data outside does not: OK")
 
-    # F4: decay limit: 10 bits from the fill is fill, 11 bits is data (inside the upper guard)
-    for bits, want in ((10, 0), (11, 25)):
+    # F4: two-tier decay limit: isolated <= 13 bits (incl. user's 11-bit 0xacee4acc) is fill; 14 bits refuses;
+    #     2 consecutive >10-bit words refuse; 64-word chunk averaging >6 bits/word refuses.
+    for bits, want in ((10, 0), (11, 0), (13, 0), (14, 25)):
         stock_tables()
         fill_span()
         mu.mem_write(G_HI - 0x100, struct.pack("<I", 0xAAAAAAAA ^ ((1 << bits) - 1)))
@@ -818,6 +820,25 @@ def main():
         arm()
         assert u32(INSTALL_ERR) == want, f"{bits} bits from fill -> ERR {u32(INSTALL_ERR)}, want {want}"
     assert f"region_busy {G_HI - 0x100:08x}" in b"".join(LOGW).decode()
+    # Two consecutive 11-bit words -> refused (ERR 25)
+    stock_tables()
+    fill_span()
+    w11 = struct.pack("<I", 0xacee4acc)  # real user camera 11-bit decayed word at 0x048501f0
+    mu.mem_write(G_LO + 0x1f0, w11)
+    arm()
+    assert u32(INSTALL_ERR) == 0 and hooked(), "isolated user 11-bit word 0xacee4acc must pass"
+    stock_tables()
+    fill_span()
+    mu.mem_write(G_LO + 0x1f0, w11 + w11)  # 2 consecutive 11-bit words -> refused
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "2 consecutive >10-bit words must refuse"
+    # 64-word chunk averaging 7 bits/word (> 6 bits/word cap) -> refused
+    stock_tables()
+    fill_span()
+    w7 = struct.pack("<I", 0xAAAAAAAA ^ 0x7f)  # 7 bits off
+    mu.mem_write(G_LO + 0x200, w7 * 64)
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "64-word chunk > 6 bits/word avg must refuse"
     stock_tables()
     # F5: the camera's 7-bit word (0x2e2298aa at 0x04860f4c, 2026-12-07 23:56) is fill
     stock_tables()
@@ -827,7 +848,7 @@ def main():
     arm()
     assert u32(INSTALL_ERR) == 0 and hooked(), "camera 7-bit decayed word must not refuse"
     stock_tables()
-    print("Decay limit: <= 10 bits from 0xAAAAAAAA is fill (camera 7-bit word ok), 11 bits refuses: OK")
+    print("Two-tier decay limit: isolated <= 13 bits (incl. 0xacee4acc) ok; 14 bits / 2x11-bit / dense chunk refuse: OK")
 
     print("\nALL DUAL-SIDE UNICORN TESTS PASSED! FilmSims3D.mod + A7 III LIRO 3D LUT hook verified!")
 
