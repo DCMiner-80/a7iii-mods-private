@@ -137,8 +137,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     runner = _load_runner()
-    pmca_dir = REPO_ROOT / "pmca"
-    if not pmca_dir.is_dir():
+    pmca_dir = REPO_ROOT
+    if not (pmca_dir / "pmca").is_dir():
         pmca_dir = runner._default_pmca_dir()
 
     try:
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
 
     pids = runner.scan_sony_pids(stack)
     print("USB 054C devices:", [f"054C:{p:04X}" for p in sorted(pids)] or "none")
-    if not (pids & {runner.PID_MSC, runner.PID_SERVICE}):
+    if not (set(pids) & {runner.PID_MASS_STORAGE, runner.PID_SERVICE}):
         print("FAIL: A7 III not detected in Mass Storage (054C:0C02) or Service mode (054C:0336).", file=sys.stderr)
         print("Checklist: camera ON (do NOT pull battery!), USB Connection = Mass Storage, SD card unmounted.", file=sys.stderr)
         return 2
