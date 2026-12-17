@@ -1,12 +1,15 @@
-# A7 III MODS Pack (`cinema-update`)
+# Sony A7 III MODS
 
-RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-7M3`), Firmware 4.04 only**. Adds a **MODS** tab (MENU → tab 7).
+Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-7M3`), Firmware 4.04 only**. Adds a **MODS** tab (`MENU → tab 7`) without flashing camera firmware.
+
+## ⚠️ Disclaimer — Use at Your Own Risk
 
 > [!CAUTION]
-> - **Firmware `4.04` only** (other firmware versions fail closed / are unsupported).
-> - **100% RAM-only — nothing is flashed.** Pulling the battery for **10–15 s** always restores stock firmware.
-> - **Experimental branch (`cinema-update`):** test on non-critical shoots first. Keep **Bluetooth OFF** and **USB Connection = Mass Storage** when loading.
-> - **4:2:2 10-bit clips** cannot play back on the camera LCD — use VLC or DaVinci Resolve.
+> **Unofficial, experimental software — not affiliated with, endorsed by, or supported by Sony.** Provided **AS IS**, without warranty of any kind. Camera modifications can cause freezes, recording failure, overheating, corrupted footage, or equipment issues. RAM-only operation is designed to be reversible, but does not guarantee safety or recovery.
+>
+> - **Sony A7 III (`ILCE-7M3`), Firmware `4.04` ONLY.** Never run on other models or firmware versions.
+> - **Test on non-critical shoots first.** Use a charged battery, keep backups, and never unplug USB or pull the battery during an active transfer or recording.
+> - **Return to stock:** power OFF, pull the battery for **10–15 s**, then reinsert.
 
 ## Camera-Verified Proof
 
@@ -18,46 +21,96 @@ RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-7M3`), Firmwar
 |---|---|
 | ![Cinema HUD REC + Guides](docs/images/cinema_hud_rec_guides.jpg) | ![Film Sims 3D + Guides](docs/images/filmsims3d_cinema_hud_live.jpg) |
 
-## Included Mods
+## Packs & Included Mods
 
-Pack (`experimental/cinema_update/`): `MLV2.TAR` `411ea459…` + `libJit.so` `5db72550…`
+- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `411ea459…` + `libJit.so` `5db72550…` *(recommended — includes Pro 422 Advanced, Cinema HUD, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
+- **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
 
-| Mod | Function | Status |
+| Mod | What it does | Status |
 |---|---|---|
-| **Pro 422 Advanced** | Per-mode 10-bit 4:2:2 (`4K 24p/30p`, `HD 24p/30p/60p/120p`: Stock / 100M / 150M / 194M / 200M) + optional `v7h` oversampled 1080p 60p | Verified |
-| **Cinema HUD** | Red REC frame (Off / Thin / Medium / Thick, optional blink) + `1:1` / `4:5` / `9:16` guides via GPU `postRender` (zero blink) | Verified |
-| **Film Sims 3D** | 56 hardware 3D-LUT looks (video & JPEG), zero-blink GPU banner, `ERR 25` DRAM decay fix, clean RAM wipe on OFF | Verified |
-| **Recipe Lab** | 77 colour recipes (Creative Style / WB / DRO), zero-blink GPU movie banner | Verified |
-| **6K 24p/30p** | Oversampled 1080p 24p/30p (locks out Pro 422 Advanced while ON) | Verified |
-| **Remove NTSC/PAL Banner** | Removes the startup NTSC/PAL nag screen | Verified |
-| **Arri Curves** | S-Log3 ARRI-style curve (`bionz-x-research`) | Included |
-| **Full Touch Menu** | Touch navigation in Sony MENU tabs | Works |
+| **Pro 422 Advanced** | Per-mode H.264 High 4:2:2 10-bit (`4K 24p/30p`, `HD 24p/30p/60p/120p`: Stock / 100M / 150M / 194M / 200M) + optional `v7h` oversampled APS-C 1080p 60p | Camera-verified |
+| **Cinema HUD** | Recording red frame (Off / Thin / Medium / Thick, optional blink) + `1:1` / `4:5` / `9:16` framing guides via GPU `postRender` (**zero blink**) | Camera-verified |
+| **Film Sims 3D** | 56 hardware 3D-LUT looks (video & JPEG), zero-blink GPU movie banner, two-tier DRAM decay guard (`ERR 25` fix), clean 32 KiB RAM wipe on OFF | Camera-verified |
+| **Recipe Lab** | 77 colour recipes (Creative Style / WB / DRO). Left/Right = recipe, Up/Down = group, ENTER locks. Zero-blink GPU movie banner | Camera-verified |
+| **6K 24p/30p** | Oversampled 1080p 24p/30p recording (follow activation steps below) | Camera-verified |
+| **Remove NTSC/PAL Banner** | Suppresses the startup NTSC/PAL warning after an OFF/ON cycle | Camera-verified |
+| **Arri Curves** | S-Log3 ARRI-style gamma curve (`bionz-x-research`) | Included as-is |
+| **Full Touch Menu** | Touch navigation in Sony menus (not inside MODS) | Works |
 | **Mods Tab Look** | MODS tab icon (always on) | Works |
 
-## Quick Start (macOS)
+**Key notes:**
+- **Pro 422** outputs 10-bit coded 4:2:2 H.264 (the underlying sensor/ISP remains 8-bit; gains are higher bitrate, 4:2:2 chroma, and 10-bit coding precision). Camera playback cannot decode 4:2:2 10-bit — use VLC or DaVinci Resolve.
+- **Cinema HUD**, **Film Sims 3D**, and **Recipe Lab** chain cleanly on `GraphicsEngine::postRender` and can run simultaneously in Movie mode with zero blink.
 
+### ⚠️ 6K 24p/30p — Mandatory Activation Steps
+
+> [!WARNING]
+> **DO NOT select or record in XAVC S 4K while `6K 24p/30p` is ON.** This mod is for oversampled Full HD (1080p) only.
+
+1. Stop recording. Set File Format to **XAVC S HD** → **24p 50M** or **30p 50M** (NTSC).
+2. Ensure **Pro 422 Advanced / Bitrate is OFF** (never enable both together).
+3. Toggle **MENU → MODS → 6K 24p/30p** ON.
+4. Switch physical power **OFF**, wait **5 seconds**, then switch **ON** (keep battery inserted). Repeat this OFF → 5 s → ON cycle after turning the mod OFF.
+
+## Installation (macOS, Windows, Android)
+
+### 1. Prepare the Camera (All Platforms)
+- Verify **ILCE-7M3 FW 4.04** (`MENU → Setup → Version`).
+- Charge battery, back up footage, remove SD cards (recommended on desktop; required on Android).
+- Cold reset: power OFF, pull battery **10–15 s**, reinsert, power ON.
+- Set **Network → Bluetooth Function → Off** (power-cycle if it was on) and **Setup → USB Connection → Mass Storage**. Use a reliable USB data cable.
+
+### 2. macOS
 ```bash
-git clone git@github.com:abetllacer/a7iii-mods-private.git
+git clone https://github.com/abetllacer/a7iii-mods-private.git
 cd a7iii-mods-private
-git checkout cinema-update
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
 ```
-
-### Load to Camera
-1. Set **Bluetooth Function = Off** and **USB Connection = Mass Storage**. Pull the battery 10–15 s, power ON, and plug in USB.
-2. Unmount the camera's SD card (`diskutil unmountDisk /dev/diskN` for *Sony DSC Media* only).
-3. Run:
+1. Connect camera and unmount only the verified *Sony DSC Media* disk (`diskutil list external` → `diskutil unmountDisk /dev/diskN`).
+2. Preflight (must report `PREFLIGHT READY: detected 054C:0C02`):
    ```bash
    cd experimental/cinema_update
+   ../../.venv/bin/python run_a7m3_ram_test.py --check
+   ```
+3. Load to RAM:
+   ```bash
    sudo ../../.venv/bin/python run_a7m3_ram_test.py --run
    ```
-4. Unplug USB → **MENU → tab 7 (MODS)**.
-5. Optional logs (before power-off): reconnect USB, unmount, run `sudo ../../.venv/bin/python run_a7m3_ram_test.py --fetch-logs`.
-6. **Return to stock:** pull the battery for 10–15 s.
+4. Unplug USB → **MENU → tab 7 (MODS)**. Optional logs before power-off: reconnect USB, unmount, run `sudo ../../.venv/bin/python run_a7m3_ram_test.py --fetch-logs`.
 
-*(Windows: same script with Python + WinUSB driver, run as Administrator.)*
+### 3. Windows (Administrator PowerShell)
+1. Install Python 3 (`Add Python to PATH`). Clone or download ZIP and open PowerShell **as Administrator** in the folder:
+   ```powershell
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+2. Connect camera in Mass Storage mode. If needed, install **WinUSB** via [Zadig](https://zadig.akeo.ie/) *only* for Sony USB ID **`054C:0C02`** (and **`054C:0336`** in service mode).
+3. Run preflight and load from `experimental\cinema_update\`:
+   ```powershell
+   ..\..\.venv\Scripts\python.exe run_a7m3_ram_test.py --check
+   ..\..\.venv\Scripts\python.exe run_a7m3_ram_test.py --run
+   ```
 
----
+### 4. Android (USB OTG, Experimental)
+**[Download Android APK (Google Drive)](https://drive.google.com/file/d/1ixkIsl_-7M-9J4Jrmai3Ga4IBCM6VR0E/view?usp=drivesdk)** *(source on [`android-mod-installer`](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android))*
 
-Credits: `MLV2`, Arri Curves & Menu Touch by ivica00 (`bionz-x-research`, MIT); `sony-pmca-re` by ma1co (MIT); Recipe Lab by `voxivoid`; Film Sims 3D looks from ZVE10 Plugin. Licences in `share/…/LICENSES/`.
+1. Prepare camera (step 1, **both SD slots empty**). Connect via USB OTG data cable and grant USB permission.
+2. Tap **Apply Mods** once; do not unplug until transfer finishes.
+3. Disconnect USB, verify **MENU → MODS**, then reconnect within 5 minutes for automatic read-only receipt check. Reinsert SD cards while powered off.
+
+### 5. Return to Stock / Troubleshooting
+- **Return to stock:** stop recording, power OFF, pull battery **10–15 s**, reinsert.
+- If an install fails, do not blindly retry — save logs, perform a cold reset, and check drivers/USB cable.
+
+## Credits & Licensing
+
+| Component | Credits |
+|---|---|
+| **MLV2, MODS Tab, Arri Curves, Full Touch Menu, Mods Tab Look** | **[ivica00](https://github.com/ivica00)** & [bionz-x-research](https://github.com/ivica00/bionz-x-research) contributors (MIT) |
+| **Recipe Lab** | **André Domingues ([voxivoid](https://github.com/voxivoid))** — [recipe-lab-sony-pmca](https://github.com/voxivoid/recipe-lab-sony-pmca) (GPL-3.0) |
+| **Film Sims 3D** | **[nolan2628](https://github.com/nolan2628)** — [ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) (GPL-3.0) |
+| **Sony USB Transport** | **[ma1co](https://github.com/ma1co)** & [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) contributors (MIT) |
+| **Pro 422 Advanced, Cinema HUD, 6K 24p/30p, Remove NTSC/PAL Banner, Zero-Blink GPU `postRender` & A7 III Integration** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** & community contributors |
+
+Upstream GPL-3.0 and MIT licences remain in effect; see [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/).
