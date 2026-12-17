@@ -141,6 +141,13 @@ Recipe Lab's movie banner uses the same approach (`src/recipe_lab/recipe_lab.c:6
          Unicorn tests PASS**)
      - Photo Mode in Film Sims 3D & Recipe Lab stays on its already-steady double-buffered `/dev/stream` planes;
        Movie Mode uses GPU `postRender` with **zero `/dev/mem` writes**.
+     - **CRITICAL RACE FIX (2026-12-18):** Toggling Cinema HUD ON/OFF caused a camera restart because Sony's
+       `GraphicsEngine::postRender` (`0x068a1426`) loads `[gfxeng + 0x22c]` **twice** (`0x068a1432` for `cbz`,
+       then `0x068a1444` for `blx r3` **without** a second null check!). Clearing `[gfxeng + 0x22c] = 0` on OFF
+       from the event thread while the render thread was inside `canvas->vtable[+0x2c]` caused `blx 0` (SIGSEGV).
+       **Fix applied to all 3 mods:** NEVER write `0` to `[gfxeng + 0x22c]` once linked (SMOD v2 code stays
+       resident until battery pull; when OFF, the callback is a 2-instruction pass-through to `prev_pr_cb`).
+       Rebuilt pack: `experimental/cinema_update/MLV2.TAR` (`5fea6c2f…`), `libJit.so` (`67d9352b…`).
      - Production pack (`MLV2.TAR` `128439d9…`, `libJit.so` `9275ed72…`, `components/RecipeLab.mod` `9a7f611c…`,
        `components/FilmSims3D.mod` `3546ad9a…`) remains **untouched**.
      - `ux::gfxeng::GraphicsEngine::sys_getInstance()` is **EXPORTED** at `libObj.so + 0x5e1079` (ref `0x068a1079`).

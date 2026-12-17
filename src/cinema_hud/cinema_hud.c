@@ -317,22 +317,12 @@ static void pr_register(volatile struct hud_state *s)
     cs_log(HUD_LOG, "hud_pr_reg", s->gfxeng);
 }
 
-static void pr_unregister(volatile struct hud_state *s)
-{
-    if (!s->gfxeng || !s->pr_in_chain) return;
-    uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
-    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
-    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
-    uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
-    if (*cb_slot == my_cb) {
-        uint32_t prev = s->prev_pr_cb;
-        if (!prev) *en_slot = 0u;
-        __sync_synchronize();
-        *cb_slot = prev;
-        s->prev_pr_cb = 0u;
-        s->pr_in_chain = 0u;
-    }
-}
+/* Note: Sony's GraphicsEngine::postRender (libObj.so +0x5e1426) loads [gfxeng+0x22c] TWICE
+ * (+0x5e1432 for cbz, then +0x5e1444 for blx r3 WITHOUT a second null check). Writing 0 to
+ * [gfxeng+0x22c] from another thread while postRender is inside canvas->vtable[+0x2c] causes
+ * `blx 0` (SIGSEGV -> camera restart). Once linked, stay linked permanently (SMOD v2 mods stay
+ * resident in RAM until battery pull); when s->on == 0, hud_post_render_cb is a 2-instruction
+ * pass-through to prev_pr_cb. */
 
 __attribute__((used)) void hud_life(int on)
 {
@@ -342,7 +332,6 @@ __attribute__((used)) void hud_life(int on)
         s->want.frame_t = 0u;
         s->want.social = 0u;
         __sync_synchronize();
-        pr_unregister(s);
         for (int i = 0; i < 40 && s->keeper; i++) cs_sleep_ms(10);
         s->rec = 0u;
         cs_log(HUD_LOG, "hud_off", s->keeper);

@@ -626,7 +626,10 @@ def main():
     assert len(rects) > 50, f"expected banner bg + gold border + 2x text spans, got {len(rects)}"
     mu.mem_write(st + 32, struct.pack("<I", 0))
     call_thumb(MOD_BASE + off_off, 0)
-    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == (prev_cb | 1), "OFF restores prev callback"
+    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == cb_reg, "OFF keeps callback linked (no blx 0 race)"
+    gpu_events.clear(); prev_hits.clear()
+    call_thumb(cb_reg)
+    assert len(prev_hits) == 1 and gpu_events == [], "OFF pass-through forwards to prev_cb and draws nothing"
     print("Movie-mode GPU postRender banner: zero /dev/mem writes, chained callback, bg+gold border+text: OK")
 
     OSD_EXTRA.remove(MOVIE_VA)

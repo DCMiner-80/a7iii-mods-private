@@ -1227,21 +1227,9 @@ static void pr_register(volatile struct fs3d_state *s) {
     *en_slot = 1u;
 }
 
-static void pr_unregister(volatile struct fs3d_state *s) {
-    if (!s->gfxeng || !s->pr_in_chain) return;
-    uint8_t *ge = (uint8_t *)(uintptr_t)s->gfxeng;
-    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
-    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
-    uint32_t my_cb = (uint32_t)(uintptr_t)&fs3d_post_render_cb;
-    if (*cb_slot == my_cb) {
-        uint32_t prev = s->prev_pr_cb;
-        if (!prev) *en_slot = 0u;
-        __sync_synchronize();
-        *cb_slot = prev;
-        s->prev_pr_cb = 0u;
-        s->pr_in_chain = 0u;
-    }
-}
+/* Note: Sony's GraphicsEngine::postRender (+0x5e1426) reloads [gfxeng+0x22c] before blx without a
+ * second null check, so we NEVER clear [gfxeng+0x22c] back to 0 on OFF (avoids blx 0 race crash).
+ * When s->armed == 0, fs3d_post_render_cb simply forwards to prev_pr_cb and returns. */
 
 static void draw_banner(volatile struct fs3d_state *s) {
     if (s->idx >= FS3D_TOTAL_SLOTS) return;
@@ -1445,7 +1433,6 @@ void fs3d_life(int on) {
         s->armed = 0u;
         s->is_on = 0u;
         __sync_synchronize();
-        pr_unregister(s);
         apply_3d_look(0u); /* Clean bypass when toggled OFF in menu; the watchdog unhooks once stock is back */
         keeper_wait(s);
         if (was_armed) {

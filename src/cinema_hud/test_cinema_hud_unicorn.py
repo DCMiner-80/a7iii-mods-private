@@ -315,10 +315,16 @@ class TestCinemaHudGpu(unittest.TestCase):
         self.assertEqual(en, 1)
         self.assertTrue(any("hud_prfp 00000001" in x for x in c.log), c.log)
         self.assertTrue(any("hud_pr_reg" in x for x in c.log))
-        # Turn OFF: cleanly unregisters
-        c.call("hud_life", 0)
-        cb, en = c.ge_slot()
-        self.assertEqual((cb, en), (0, 0))
+        # Turn OFF and toggle ON/OFF repeatedly: callback stays linked (never writes NULL -> avoids postRender blx 0 race)
+        # and acts as a clean no-op when OFF.
+        for _ in range(3):
+            c.call("hud_life", 0)
+            self.assertEqual(c.ge_slot(), (expected_cb, 1))
+            c.gfx_events.clear()
+            c.post_render()
+            self.assertEqual(c.gfx_events, [])
+            c.call("hud_life", 1)
+            self.assertEqual(c.ge_slot(), (expected_cb, 1))
 
     def test_03_bad_postrender_fingerprint_fails_closed(self):
         c = Cam(postrender_fp=False)
@@ -340,9 +346,13 @@ class TestCinemaHudGpu(unittest.TestCase):
         self.assertEqual(c.ge_slot(), (expected_cb, 1))
         c.post_render()
         self.assertEqual(len(prev_hits), 1)
-        # Turn OFF: restores previous callback and keeps postRender enabled
+        # Turn OFF: stays linked as a pass-through (still forwards to prev_cb, draws nothing of ours, never writes NULL)
         c.call("hud_life", 0)
-        self.assertEqual(c.ge_slot(), (prev_cb | 1, 1))
+        self.assertEqual(c.ge_slot(), (expected_cb, 1))
+        prev_hits.clear(); c.gfx_events.clear()
+        c.post_render()
+        self.assertEqual(len(prev_hits), 1)
+        self.assertEqual(c.gfx_events, [])
 
     def test_05_red_frame_rec_and_standby(self):
         c = Cam(cfg=[2, 0, 0], in_scene=0)  # Medium (4px) Red Frame, no blink, no social

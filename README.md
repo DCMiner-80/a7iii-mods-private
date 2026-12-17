@@ -23,7 +23,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Packs & Included Mods
 
-- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `411ea459…` + `libJit.so` `5db72550…` *(recommended — includes Pro 422 Advanced, Cinema HUD, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
+- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `5fea6c2f…` + `libJit.so` `67d9352b…` *(recommended — includes Pro 422 Advanced, Cinema HUD, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
 - **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
 
 | Mod | What it does | Status |
