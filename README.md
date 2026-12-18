@@ -23,13 +23,14 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Packs & Included Mods
 
-- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `5fea6c2f…` + `libJit.so` `67d9352b…` *(recommended — includes Pro 422 Advanced, Cinema HUD, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
+- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `dc7849f1…` + `libJit.so` `42307eaa…` *(recommended — includes Pro 422 Advanced, Cinema HUD, **Face Track 120p**, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
 - **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
 
 | Mod | What it does | Status |
 |---|---|---|
 | **Pro 422 Advanced** | Per-mode H.264 High 4:2:2 10-bit (`4K 24p/30p`, `HD 24p/30p/60p/120p`: Stock / 100M / 150M / 194M / 200M) + optional `v7h` oversampled APS-C 1080p 60p | Camera-verified |
 | **Cinema HUD** | Recording red frame (Off / Thin / Medium / Thick, optional blink) + `1:1` / `4:5` / `9:16` framing guides via GPU `postRender` (**zero blink**) | Camera-verified |
+| **Face Track 120p** | Unlocks real-time **Face Detection & Face Priority AF** in `XAVC S HD 120p / 100p` (live view + recording, works alongside Pro 422 Advanced 200M) | Camera-verified |
 | **Film Sims 3D** | 56 hardware 3D-LUT looks (video & JPEG), zero-blink GPU movie banner, two-tier DRAM decay guard (`ERR 25` fix), clean 32 KiB RAM wipe on OFF | Camera-verified |
 | **Recipe Lab** | 77 colour recipes (Creative Style / WB / DRO). Left/Right = recipe, Up/Down = group, ENTER locks. Zero-blink GPU movie banner | Camera-verified |
 | **6K 24p/30p** | Oversampled 1080p 24p/30p recording (follow activation steps below) | Camera-verified |
@@ -40,7 +41,9 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 **Key notes:**
 - **Pro 422** outputs 10-bit coded 4:2:2 H.264 (the underlying sensor/ISP remains 8-bit; gains are higher bitrate, 4:2:2 chroma, and 10-bit coding precision). Camera playback cannot decode 4:2:2 10-bit — use VLC or DaVinci Resolve.
+- **Face Track 120p:** Toggle **MODS → Face Track 120p → ON**, then enable **MENU → Camera 1 → Face/Eye AF Set. → Face/Eye Prty in AF → ON** (and **Face Dtct Frame Dsp → ON**). Switch Record Setting out of 120p and back once if needed to re-init the 120p sequence.
 - **Cinema HUD**, **Film Sims 3D**, and **Recipe Lab** chain cleanly on `GraphicsEngine::postRender` and can run simultaneously in Movie mode with zero blink.
+- **Diagnostics:** Run `sudo .venv/bin/python fetch_camera_logs.py` (macOS) or `.\.venv\Scripts\python.exe fetch_camera_logs.py` (Admin PowerShell) while the camera is still powered on to pull read-only RAM logs and auto-decode `ERR 25`.
 
 ### ⚠️ 6K 24p/30p — Mandatory Activation Steps
 
@@ -122,6 +125,6 @@ python3 -m venv .venv
 | **Recipe Lab** | **André Domingues ([voxivoid](https://github.com/voxivoid))** — [recipe-lab-sony-pmca](https://github.com/voxivoid/recipe-lab-sony-pmca) (GPL-3.0) |
 | **Film Sims 3D** | **[nolan2628](https://github.com/nolan2628)** — [ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) (GPL-3.0) |
 | **Sony USB Transport** | **[ma1co](https://github.com/ma1co)** & [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) contributors (MIT) |
-| **Pro 422 Advanced, Cinema HUD, 6K 24p/30p, Remove NTSC/PAL Banner, Zero-Blink GPU `postRender` & A7 III Integration** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** & community contributors |
+| **Pro 422 Advanced, Cinema HUD, Face Track 120p, 6K 24p/30p, Remove NTSC/PAL Banner, Zero-Blink GPU `postRender` & A7 III Integration** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** & community contributors |
 
 Upstream GPL-3.0 and MIT licences remain in effect; see [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/).
