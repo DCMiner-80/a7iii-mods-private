@@ -13,13 +13,15 @@
  *   - On every UI frame, Sony's renderer calls hud_post_render_cb() right before eglSwapBuffers -> Display
  *     Transfer. We emit thin GPU rectangles via GraphicsContext3DOGL::fillRect(), so our overlay is composited
  *     atomically with Sony's own icons into 0xfe33a000.
- *   - A lightweight keeper thread (10 Hz) maps the movie plane READ-ONLY (PROT_READ) solely for menu/playback
- *     detection (overlay_busy) and queries WrapperSettingUtil::isMovieRecording (4 Hz). Never writes /dev/mem.
+ *   - State polling (read-only movie plane check at 2 Hz, WrapperSettingUtil::isMovieRecording at 4 Hz, and
+ *     overlay_busy at 20 Hz) runs synchronously on Sony's own UI thread inside hud_post_render_cb() — zero
+ *     raw clone() threads, zero /dev/mem writes, zero spin-waits on OFF.
  */
 #include <stdint.h>
 #include "../cinema_common/cinema_sys.h"
 #include "../cinema_common/cinema_geom.h"
 #include "../cinema_common/cinema_draw.h"
+#include "../cinema_common/cinema_pr_hub.h"
 
 #define HUD_LOG    "/tmp_bt/mods/cinema_hud.log"
 #define HUD_MAGIC  0x48554433u   /* "HUD3" (GPU postRender layout) */
@@ -66,6 +68,7 @@ struct hud_state {
     uint32_t busy;          /* Sony overlay (menu) heuristic */
     uint32_t tick;
     uint32_t last_q_ms, last_scan_ms;
+    uint32_t last_step_ms;  /* throttle hud_step() inside hud_post_render_cb to ~20 Hz */
     hud_desc_t want;        /* desired elements for hud_post_render_cb */
     uint8_t  pad[2];
     uint32_t q_ok;          /* 1 = isMovieRecording holds the 4.04 bytes */
@@ -124,15 +127,21 @@ static void gpu_outline(void *canvas, int x, int y, int w, int h, int t, const h
     gpu_fill_rect(canvas, x + w - t, y + t, t, h - 2 * t, col);
 }
 
+/* Forward declaration: driven synchronously from hud_post_render_cb() on Sony's UI thread. */
+__attribute__((used)) void hud_step(uint32_t now);
+
 /* Built-in Sony GraphicsEngine::postRender callback (runs on Sony's UI thread right before eglSwapBuffers).
  * Must stay hidden so &hud_post_render_cb is pure PC-relative under -fpie (never a GOT load). */
 __attribute__((used))
 void hud_post_render_cb(void)
 {
     volatile struct hud_state *s = S;
-    uint32_t prev = s->prev_pr_cb;
-    if (prev) ((void (*)(void))prev)();
     if (!s->on) return;
+    uint32_t now = cs_now_ms();
+    if (!s->last_step_ms || now - s->last_step_ms >= 50u) {
+        s->last_step_ms = now ? now : 1u;
+        hud_step(now);
+    }
     s->pr_calls++;
     if (!s->plane_pa || s->busy) return;
     uint8_t ft = s->want.frame_t;
@@ -232,6 +241,7 @@ __attribute__((used)) void hud_step(uint32_t now)
 {
     volatile struct hud_state *s = S;
     s->tick++;
+    s->last_step_ms = now ? now : 1u;
 
     /* 1. Which plane is shown (every 500 ms). Mapped READ-ONLY solely for overlay_busy(). */
     if (!s->last_scan_ms || now - s->last_scan_ms >= 500u) {
@@ -276,22 +286,7 @@ __attribute__((used)) void hud_step(uint32_t now)
     s->want.social = soc;
 }
 
-/* ---------------- keeper thread ---------------- */
-
-#define KEEPER_STACK 0x10000u
-
-static void hud_keeper(void)
-{
-    volatile struct hud_state *s = S;
-    uint32_t all[2] = { 0xffffffffu, 0xffffffffu };
-    cs_sc6(CS_NR_RTSIGMASK, 0 /* SIG_BLOCK */, (long)all, 0, 8, 0, 0);
-    while (s->magic == HUD_MAGIC && s->on) {
-        hud_step(cs_now_ms());
-        cs_sleep_ms(50);
-    }
-    s->keeper = 0u;
-    __sync_synchronize();
-}
+/* ---------------- postRender registration & lifecycle (zero threads) ---------------- */
 
 static void pr_register(volatile struct hud_state *s)
 {
@@ -299,30 +294,12 @@ static void pr_register(volatile struct hud_state *s)
     void *(*get_inst)(void) = (void *(*)(void))hud_obj_api[0];
     uint8_t *ge = (uint8_t *)get_inst();
     if (!ge) { cs_log(HUD_LOG, "hud_pr_null", 0u); return; }
-    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
-    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
-    uint32_t my_cb = (uint32_t)(uintptr_t)&hud_post_render_cb;
     s->gfxeng = (uint32_t)(uintptr_t)ge;
-    if (!s->pr_in_chain) {
-        uint32_t cur = *cb_slot;
-        if (cur != my_cb) {
-            s->prev_pr_cb = cur;
-            __sync_synchronize();
-            *cb_slot = my_cb;
-        }
+    if (pr_hub_register(ge, PR_HUB_SLOT_HUD, (uint32_t)(uintptr_t)&hud_post_render_cb)) {
         s->pr_in_chain = 1u;
+        cs_log(HUD_LOG, "hud_pr_reg", s->gfxeng);
     }
-    __sync_synchronize();
-    *en_slot = 1u;
-    cs_log(HUD_LOG, "hud_pr_reg", s->gfxeng);
 }
-
-/* Note: Sony's GraphicsEngine::postRender (libObj.so +0x5e1426) loads [gfxeng+0x22c] TWICE
- * (+0x5e1432 for cbz, then +0x5e1444 for blx r3 WITHOUT a second null check). Writing 0 to
- * [gfxeng+0x22c] from another thread while postRender is inside canvas->vtable[+0x2c] causes
- * `blx 0` (SIGSEGV -> camera restart). Once linked, stay linked permanently (SMOD v2 mods stay
- * resident in RAM until battery pull); when s->on == 0, hud_post_render_cb is a 2-instruction
- * pass-through to prev_pr_cb. */
 
 __attribute__((used)) void hud_life(int on)
 {
@@ -331,10 +308,11 @@ __attribute__((used)) void hud_life(int on)
         s->on = 0u;
         s->want.frame_t = 0u;
         s->want.social = 0u;
-        __sync_synchronize();
-        for (int i = 0; i < 40 && s->keeper; i++) cs_sleep_ms(10);
         s->rec = 0u;
-        cs_log(HUD_LOG, "hud_off", s->keeper);
+        __sync_synchronize();
+        if (s->gfxeng) pr_hub_unregister((uint8_t *)(uintptr_t)s->gfxeng, PR_HUB_SLOT_HUD);
+        s->pr_in_chain = 0u;
+        cs_log(HUD_LOG, "hud_off", 0u);
         return;
     }
     if (s->magic != HUD_MAGIC) {
@@ -352,22 +330,13 @@ __attribute__((used)) void hud_life(int on)
     s->rec = 0u;
     s->want.frame_t = 0u;
     s->want.social = 0u;
-    s->last_q_ms = s->last_scan_ms = 0u;
+    s->last_q_ms = s->last_scan_ms = s->last_step_ms = 0u;
     s->win_left = 12u; s->win_ms = 0u;
     s->pr_calls = s->pr_drawn = s->pr_in_scene = 0u;
     s->on = 1u;
     __sync_synchronize();
     pr_register(s);
     cs_log(HUD_LOG, "hud_on", ((uint32_t)CFG(CFG_FRAME) << 8) | ((uint32_t)CFG(CFG_BLINK) << 4) | CFG(CFG_SOCIAL));
-    if (!s->kstack) {
-        long m = cs_sc6(CS_NR_MMAP2, 0, (long)KEEPER_STACK, 3, 0x22 /* PRIVATE|ANON */, -1, 0);
-        if (cs_is_err(m)) { cs_log(HUD_LOG, "hud_nomem", (uint32_t)(-m)); return; }
-        s->kstack = (uint32_t)m;
-    }
-    if (!__sync_bool_compare_and_swap(&s->keeper, 0u, 1u)) return;
-    long tid = hud_spawn_thread(hud_keeper, (s->kstack + KEEPER_STACK - 16u) & ~7u);
-    if (tid < 0) { s->keeper = 0u; cs_log(HUD_LOG, "hud_keeper_err", (uint32_t)(-tid)); return; }
-    cs_log(HUD_LOG, "hud_keeper", (uint32_t)tid);
 }
 
 /* Option changed while ON (reason 2): the keeper reads the option bytes every step; this only logs. */

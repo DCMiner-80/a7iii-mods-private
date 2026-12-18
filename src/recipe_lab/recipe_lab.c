@@ -10,6 +10,7 @@
  * - Draws a compact translucent RGBA4444 pill banner on OSD_A (0x22A80000) & OSD_B (0x22B16000).
  */
 #include <stdint.h>
+#include "../cinema_common/cinema_pr_hub.h"
 #include "recipe_lab_data.h"
 
 #define RL_MAGIC        0x524c4142u /* "RLAB" */
@@ -574,7 +575,7 @@ static uint32_t pr_fingerprint_ok(void) {
 }
 
 static int use_gpu_banner(volatile struct rl_state *s) {
-    return s->pr_ok && s->gfxeng && s->osd_pa != 0u && s->osd_pa != OSD_A_PA;
+    return s->pr_ok && s->gfxeng;
 }
 
 static void gpu_fill_rect(void *canvas, int x, int y, int w, int h, const rl_gpu_color_t *col) {
@@ -620,8 +621,6 @@ static void format_banner(volatile struct rl_state *s, char *msg) {
 __attribute__((used))
 void rl_post_render_cb(void) {
     volatile struct rl_state *s = RL_STATE;
-    uint32_t prev = s->prev_pr_cb;
-    if (prev) ((void (*)(void))prev)();
     if (s->magic != RL_MAGIC || !s->armed || !use_gpu_banner(s) || s->idx >= RL_NUM_RECIPES) return;
 
     void *(*get_canvas)(void) = (void *(*)(void))rl_obj_api[2];
@@ -667,26 +666,11 @@ static void pr_register(volatile struct rl_state *s) {
     void *(*get_inst)(void) = (void *(*)(void))rl_obj_api[0];
     uint8_t *ge = (uint8_t *)get_inst();
     if (!ge) return;
-    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
-    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
-    uint32_t my_cb = (uint32_t)(uintptr_t)&rl_post_render_cb;
     s->gfxeng = (uint32_t)(uintptr_t)ge;
-    if (!s->pr_in_chain) {
-        uint32_t cur = *cb_slot;
-        if (cur != my_cb) {
-            s->prev_pr_cb = cur;
-            __sync_synchronize();
-            *cb_slot = my_cb;
-        }
+    if (pr_hub_register(ge, PR_HUB_SLOT_RL, (uint32_t)(uintptr_t)&rl_post_render_cb)) {
         s->pr_in_chain = 1u;
     }
-    __sync_synchronize();
-    *en_slot = 1u;
 }
-
-/* Note: Sony's GraphicsEngine::postRender (+0x5e1426) reloads [gfxeng+0x22c] before blx without a
- * second null check, so we NEVER clear [gfxeng+0x22c] back to 0 on OFF (avoids blx 0 race crash).
- * When s->armed == 0, rl_post_render_cb simply forwards to prev_pr_cb and returns. */
 
 static void draw_banner(volatile struct rl_state *s) {
     if (s->idx >= RL_NUM_RECIPES) return;
@@ -788,6 +772,12 @@ uint32_t rl_event_push(void *mgr, void *ev, uint32_t notify) {
     volatile struct rl_state *s = RL_STATE;
     if (s->magic == RL_MAGIC && ev) {
         uint32_t id = *(const volatile uint32_t *)((uintptr_t)ev + 4u);
+        if (id == KEY_CORE_MENU_POST && s->skip_first_menu) {
+            *(volatile uint32_t *)((uintptr_t)ev + 4u) = KEY_MENU_EVENT;
+            s->skip_first_menu = 0u;
+            log_line("menu_close", s->idx);
+            return rl_original_event_push(mgr, ev, notify);
+        }
         if (!s->armed) {
             if (s->swallow_enter_rel && id == KEY_ENTER_REL) {
                 s->swallow_enter_rel = 0u;
@@ -893,10 +883,10 @@ void rl_life(int on) {
         uint32_t was_armed = s->armed;
         s->armed = 0u;
         __sync_synchronize();
-        keeper_wait(s);
-        if (was_armed) {
-            /* Locked mods already cleared their banner; only an armed one draws, and then re-finds which
-             * plane is shown (always through our own maps). */
+        if (s->gfxeng) pr_hub_unregister((uint8_t *)(uintptr_t)s->gfxeng, PR_HUB_SLOT_RL);
+        s->pr_in_chain = 0u;
+        if (s->keeper) keeper_wait(s);
+        if (was_armed && !use_gpu_banner(s)) {
             find_osd_maps(s, 0);
             clear_banner(s);
         }
@@ -918,15 +908,17 @@ void rl_life(int on) {
     s->mode_evt = 0u;
     if (!s->pr_ok) s->pr_ok = pr_fingerprint_ok();
     pr_register(s);
-    find_osd_maps(s, 1);
-    log_line("osd", s->osd_a);       /* own /dev/mem map of the shown plane (0 = none) */
-    log_line("osd_pa", s->osd_pa);
+    if (!use_gpu_banner(s)) {
+        find_osd_maps(s, 1);
+        log_line("osd", s->osd_a);
+        log_line("osd_pa", s->osd_pa);
+    }
     apply_recipe(s->idx);
-    draw_banner(s);
+    if (!use_gpu_banner(s)) draw_banner(s);
     __sync_synchronize();
     s->magic = RL_MAGIC;
     __sync_synchronize();
-    keeper_start(s);
-    log_line("rl_on", (s->idx << 16) | (s->osd_a ? 1u : 0u));
+    if (!use_gpu_banner(s)) keeper_start(s);
+    log_line("rl_on", (s->idx << 16) | (use_gpu_banner(s) ? 2u : (s->osd_a ? 1u : 0u)));
     __sync_synchronize();
 }

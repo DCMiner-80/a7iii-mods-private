@@ -6,11 +6,11 @@
   "files": {
     "MLV2.TAR": {
       "bytes": 296960,
-      "sha256": "5deb0644130093703a35927ca13e199d2ffab49353ce5f2daea993237ffd4ca5"
+      "sha256": "c9dd80f09f233771001836853f17599b2ddcb67ab868d62f5a3e9d29b0d64d7d"
     },
     "libJit.so": {
       "bytes": 17116,
-      "sha256": "00d8b7a341db893fbc0dec993e01d0ab4e691f3e1a262a4fc9b63118f9da5cde"
+      "sha256": "34e2c16bcc884bb34017650f3725c747248217b86b80bb01797853c5b51a81a8"
     },
     "Pro422Advanced.mod": {
       "display_name": "Pro 422 Advanced",
@@ -19,8 +19,8 @@
     },
     "CinemaHUD.mod": {
       "display_name": "Cinema HUD",
-      "bytes": 5440,
-      "sha256": "17125fac69aefb2d88ce825ea817f207701db1e59234d0421656bcda69977afd"
+      "bytes": 5028,
+      "sha256": "31c671641382f3a27820bce6b88467cdf9a0801a09c01c5fbb6a1e0cbe2a642b"
     },
     "Face120p.mod": {
       "display_name": "Face Track 120p",
@@ -29,13 +29,13 @@
     },
     "FilmSims3D.mod": {
       "display_name": "Film Sims 3D",
-      "bytes": 159564,
-      "sha256": "506401d59edc77f707503285d50a10e0e19b3d6671d2f6957e0dd45f2855a406"
+      "bytes": 158844,
+      "sha256": "f7e604d12a7a22e1f73dbe3b6da8bfa64d2a24845d4318ef5aedab190b1ee58c"
     },
     "RecipeLab.mod": {
       "display_name": "Recipe Lab",
-      "bytes": 10060,
-      "sha256": "ec9e41e4e890defea49058a5fa0ed7cade4fc69a2f0d8bc59386770304461937"
+      "bytes": 10348,
+      "sha256": "9896e093e3cd3047fb720a19c76936383b481d1da46434006b8994049a2cb756"
     },
     "ArriCurves.mod": {
       "display_name": "Arri Curves",

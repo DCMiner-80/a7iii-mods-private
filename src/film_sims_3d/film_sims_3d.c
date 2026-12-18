@@ -17,6 +17,7 @@
  * - MENU         : disarm key capture & open MENU normally
  */
 #include <stdint.h>
+#include "../cinema_common/cinema_pr_hub.h"
 #include "zvp_color_shm.h"
 #include "a7m3_color_blob.h"
 #include "zvp_zplook_default_only.h"
@@ -210,10 +211,11 @@ static int phys_write(int fd, uint32_t pa, const void *in, uint32_t len) {
  * is 0 or within FILL_MAX_BITS of 0xAAAAAAAA (camera 2026-12-07 23:56: 0x2e2298aa = 7 bits after a restart;
  * a random word passes with p ~ 2.5%, a block of real data never does). The kit window counts as
  * free only if every word of it AND of a 64 KiB guard on each side is fill: any other word refuses. */
-#define RTOS_FILL      0xAAAAAAAAu
-#define FILL_HARD_BITS 15u   /* max single-word DRAM decay (seen: consecutive 13-bit words on warm A7 III) */
-#define FILL_CHUNK_MAX 576u  /* <= 9.0 bits/word average across a 64-word (256 B) chunk (real RTOS data ~16 bits/word) */
-#define KIT_GUARD      0x00010000u
+#define RTOS_FILL       0xAAAAAAAAu
+#define FILL_SOFT_BITS  15u  /* consecutive-word threshold (two adjacent words > 15 bits -> reject) */
+#define FILL_HARD_BITS  20u  /* isolated single-word LPDDR3 decay ceiling (seen: 18-bit word 0x34d9aee5) */
+#define FILL_CHUNK_MAX  576u /* <= 9.0 bits/word average across a 64-word (256 B) chunk (real RTOS data ~16 bits/word) */
+#define KIT_GUARD       0x00010000u
 static uint32_t popcount32(uint32_t v) {
     uint32_t n = 0u;
     while (v) { v &= v - 1u; n++; }
@@ -223,30 +225,35 @@ static uint32_t fill_bits(uint32_t w) {
     return w == 0u ? 0u : popcount32(w ^ RTOS_FILL);
 }
 /* Two-tier DRAM fill check over a contiguous span of words:
- *  - rejects any word > FILL_HARD_BITS (15) bits off 0xAAAAAAAA (catches RTOS code/pointers/small ints),
+ *  - rejects any word > FILL_HARD_BITS (20) bits off 0xAAAAAAAA,
+ *  - rejects two consecutive words > FILL_SOFT_BITS (15) bits off 0xAAAAAAAA,
  *  - rejects any 64-word (256 B) chunk whose sum of bit flips exceeds FILL_CHUNK_MAX (576, avg > 9 bits/word).
- * Allows warm/cold LPDDR3 decay words up to 15 bits while still rejecting real RTOS writes (~16 bits/word avg). */
+ * Allows isolated warm/cold LPDDR3 decay words (up to 20 bits) while still rejecting real RTOS writes (~16 bits/word). */
 static int fill_span_ok(const volatile uint32_t *words, uint32_t count,
                         uint32_t *prev_soft, uint32_t *fail_idx, uint32_t *max_bits) {
-    (void)prev_soft;
+    uint32_t ps = prev_soft ? *prev_soft : 0u;
     uint32_t chunk_sum = 0u, chunk_n = 0u;
     for (uint32_t i = 0u; i < count; i++) {
         uint32_t b = fill_bits(words[i]);
         if (max_bits && b > *max_bits) *max_bits = b;
-        if (b > FILL_HARD_BITS) {
+        if (b > FILL_HARD_BITS || (b > FILL_SOFT_BITS && ps)) {
             if (fail_idx) *fail_idx = i;
+            if (prev_soft) *prev_soft = ps;
             return 0;
         }
+        ps = (b > FILL_SOFT_BITS) ? 1u : 0u;
         chunk_sum += b;
         if (++chunk_n == 64u) {
             if (chunk_sum > FILL_CHUNK_MAX) {
                 if (fail_idx) *fail_idx = i - 63u;
+                if (prev_soft) *prev_soft = ps;
                 return 0;
             }
             chunk_sum = 0u;
             chunk_n = 0u;
         }
     }
+    if (prev_soft) *prev_soft = ps;
     if (chunk_n && chunk_sum > chunk_n * 9u) {
         if (fail_idx) *fail_idx = count - chunk_n;
         return 0;
@@ -524,7 +531,7 @@ static void fs3d_watch(void) {
     }
 }
 
-static void watch_start(volatile struct fs3d_state *s) {
+__attribute__((unused)) static void watch_start(volatile struct fs3d_state *s) {
     if (!s->wstack) {
         long m = sc6(192, 0, (long)WATCH_STACK, 3 /* RW */, 0x22 /* PRIVATE|ANON */, -1, 0);
         if (m < 0 && m > -4096) { log_line("watch_nomem", (uint32_t)(-m)); return; }
@@ -719,7 +726,10 @@ static void apply_3d_look(uint32_t idx) {
     }
     FS3D_STATE->install_err = 0u;
     FS3D_STATE->hook_ready = 1u;
-    watch_start(FS3D_STATE);
+    /* Stability (2026-12-18): do NOT spawn the raw TLS-less clone() watch thread or wipe
+     * 0x04864000 executable thunks on OFF. Setting mode = ZVP_COLOR_MODE_BYPASS cleanly restores
+     * stock EC_DIR, 3x3 matrix, coef8, and 3D LUT on the next RTOS frame with zero vtable races
+     * and zero I-cache hazards; battery pull / power off wipes all RAM cleanly. */
 
     uint32_t pe = idx != 0u && rl_pe_active();
     if (pe && !FS3D_STATE->pe_block) log_line("pe_block", idx);
@@ -1098,7 +1108,7 @@ static uint32_t pr_fingerprint_ok(void) {
 }
 
 static int use_gpu_banner(volatile struct fs3d_state *s) {
-    return s->pr_ok && s->gfxeng && s->osd_pa != 0u && s->osd_pa != OSD_A_PA;
+    return s->pr_ok && s->gfxeng;
 }
 
 static void gpu_fill_rect(void *canvas, int x, int y, int w, int h, const fs3d_gpu_color_t *col) {
@@ -1161,8 +1171,6 @@ static void format_banner(volatile struct fs3d_state *s, char *msg) {
 __attribute__((used))
 void fs3d_post_render_cb(void) {
     volatile struct fs3d_state *s = FS3D_STATE;
-    uint32_t prev = s->prev_pr_cb;
-    if (prev) ((void (*)(void))prev)();
     if (s->magic != FS3D_MAGIC || !s->armed || !use_gpu_banner(s) || s->idx >= FS3D_TOTAL_SLOTS) return;
 
     void *(*get_canvas)(void) = (void *(*)(void))fs3d_obj_api[2];
@@ -1208,26 +1216,11 @@ static void pr_register(volatile struct fs3d_state *s) {
     void *(*get_inst)(void) = (void *(*)(void))fs3d_obj_api[0];
     uint8_t *ge = (uint8_t *)get_inst();
     if (!ge) return;
-    volatile uint32_t *cb_slot = (volatile uint32_t *)(ge + GFXENG_POST_CB_OFF);
-    volatile uint8_t  *en_slot = (volatile uint8_t  *)(ge + GFXENG_POST_EN_OFF);
-    uint32_t my_cb = (uint32_t)(uintptr_t)&fs3d_post_render_cb;
     s->gfxeng = (uint32_t)(uintptr_t)ge;
-    if (!s->pr_in_chain) {
-        uint32_t cur = *cb_slot;
-        if (cur != my_cb) {
-            s->prev_pr_cb = cur;
-            __sync_synchronize();
-            *cb_slot = my_cb;
-        }
+    if (pr_hub_register(ge, PR_HUB_SLOT_FS3D, (uint32_t)(uintptr_t)&fs3d_post_render_cb)) {
         s->pr_in_chain = 1u;
     }
-    __sync_synchronize();
-    *en_slot = 1u;
 }
-
-/* Note: Sony's GraphicsEngine::postRender (+0x5e1426) reloads [gfxeng+0x22c] before blx without a
- * second null check, so we NEVER clear [gfxeng+0x22c] back to 0 on OFF (avoids blx 0 race crash).
- * When s->armed == 0, fs3d_post_render_cb simply forwards to prev_pr_cb and returns. */
 
 static void draw_banner(volatile struct fs3d_state *s) {
     if (s->idx >= FS3D_TOTAL_SLOTS) return;
@@ -1331,6 +1324,12 @@ uint32_t fs3d_event_filter(void *ev) {
     volatile struct fs3d_state *s = FS3D_STATE;
     if (s->magic == FS3D_MAGIC && ev) {
         uint32_t id = *(const volatile uint32_t *)((uintptr_t)ev + 4u);
+        if (id == KEY_CORE_MENU_POST && s->skip_first_menu) {
+            *(volatile uint32_t *)((uintptr_t)ev + 4u) = KEY_MENU_EVENT;
+            s->skip_first_menu = 0u;
+            log_line("menu_close", s->idx);
+            return 0u;
+        }
         if (!s->armed) {
             if (s->swallow_enter_rel && id == KEY_ENTER_REL) {
                 s->swallow_enter_rel = 0u;
@@ -1431,11 +1430,11 @@ void fs3d_life(int on) {
         s->armed = 0u;
         s->is_on = 0u;
         __sync_synchronize();
-        apply_3d_look(0u); /* Clean bypass when toggled OFF in menu; the watchdog unhooks once stock is back */
-        keeper_wait(s);
-        if (was_armed) {
-            /* Locked mods already cleared their banner; only an armed one draws, and then re-finds which
-             * plane is shown (always through our own maps). */
+        if (s->gfxeng) pr_hub_unregister((uint8_t *)(uintptr_t)s->gfxeng, PR_HUB_SLOT_FS3D);
+        s->pr_in_chain = 0u;
+        if (s->hook_ready) apply_3d_look(0u); /* Clean bypass when toggled OFF in menu */
+        if (s->keeper) keeper_wait(s);
+        if (was_armed && !use_gpu_banner(s)) {
             find_osd_maps(s, 0);
             clear_banner(s);
         }
@@ -1456,15 +1455,17 @@ void fs3d_life(int on) {
     s->is_on = 1u;
     if (!s->pr_ok) s->pr_ok = pr_fingerprint_ok();
     pr_register(s);
-    find_osd_maps(s, 1);
-    log_line("osd", s->osd_a);       /* own /dev/mem map of the shown plane (0 = none) */
-    log_line("osd_pa", s->osd_pa);
+    if (!use_gpu_banner(s)) {
+        find_osd_maps(s, 1);
+        log_line("osd", s->osd_a);
+        log_line("osd_pa", s->osd_pa);
+    }
     apply_3d_look(s->idx);
-    draw_banner(s);
+    if (!use_gpu_banner(s)) draw_banner(s);
     __sync_synchronize();
     s->magic = FS3D_MAGIC;
     __sync_synchronize();
-    keeper_start(s);
+    if (!use_gpu_banner(s)) keeper_start(s);
     log_line("fs3d_on", (s->idx << 16) | (s->hook_ready ? 1u : 0u));
     __sync_synchronize();
 }

@@ -254,7 +254,8 @@ class Cam:
         elif n == 263:  # clock_gettime
             uc.mem_write(r[1], struct.pack("<II", self.now_ms // 1000, (self.now_ms % 1000) * 1000000))
             ret = 0
-        elif n == 120:  # clone (keeper thread: return fake tid without running thread)
+        elif n == 120:  # clone (must NEVER be called now that CinemaHUD is threadless)
+            self.clone_calls = getattr(self, "clone_calls", 0) + 1
             ret = 4242
         elif n == 175:  # rt_sigprocmask
             ret = 0
@@ -311,20 +312,27 @@ class TestCinemaHudGpu(unittest.TestCase):
         c.call("hud_life", 1)
         cb, en = c.ge_slot()
         expected_cb = (MOD_BASE + SYMS["symbols"]["hud_post_render_cb"]) | 1
-        self.assertEqual(cb, expected_cb)
+        hub_page = cb & ~0xfff
+        self.assertEqual(cb & 0xfff, 0x41)
+        self.assertEqual(struct.unpack("<I", c.uc.mem_read(hub_page, 4))[0], 0x31485250)  # "PRH1"
+        self.assertEqual(struct.unpack("<I", c.uc.mem_read(hub_page + 8, 4))[0], expected_cb)
         self.assertEqual(en, 1)
         self.assertTrue(any("hud_prfp 00000001" in x for x in c.log), c.log)
         self.assertTrue(any("hud_pr_reg" in x for x in c.log))
-        # Turn OFF and toggle ON/OFF repeatedly: callback stays linked (never writes NULL -> avoids postRender blx 0 race)
-        # and acts as a clean no-op when OFF.
+        # Turn OFF and toggle ON/OFF repeatedly: hub stays at [ge+0x22c] (never NULL -> avoids blx 0 race),
+        # while slot 0 is cleared to 0 on OFF (so mlv2_core load_code() can safely reload/zero BSS!) and restored on ON.
         for _ in range(3):
             c.call("hud_life", 0)
-            self.assertEqual(c.ge_slot(), (expected_cb, 1))
+            self.assertEqual(c.ge_slot(), (cb, 1))
+            self.assertEqual(struct.unpack("<I", c.uc.mem_read(hub_page + 8, 4))[0], 0)
             c.gfx_events.clear()
             c.post_render()
             self.assertEqual(c.gfx_events, [])
+            # Simulate mlv2_core zeroing BSS on re-ON!
+            c.uc.mem_write(MOD_BASE + c.code_size + 16, b"\x00" * 256)
             c.call("hud_life", 1)
-            self.assertEqual(c.ge_slot(), (expected_cb, 1))
+            self.assertEqual(c.ge_slot(), (cb, 1))
+            self.assertEqual(struct.unpack("<I", c.uc.mem_read(hub_page + 8, 4))[0], expected_cb)
 
     def test_03_bad_postrender_fingerprint_fails_closed(self):
         c = Cam(postrender_fp=False)
@@ -342,13 +350,14 @@ class TestCinemaHudGpu(unittest.TestCase):
         c.uc.hook_add(UC_HOOK_CODE, lambda uc, addr, sz, ud: prev_hits.append(addr),
                       begin=prev_cb, end=prev_cb + 1)
         c.call("hud_life", 1)
-        expected_cb = (MOD_BASE + SYMS["symbols"]["hud_post_render_cb"]) | 1
-        self.assertEqual(c.ge_slot(), (expected_cb, 1))
+        cb, en = c.ge_slot()
+        self.assertEqual(cb & 0xfff, 0x41)
+        self.assertEqual(en, 1)
         c.post_render()
         self.assertEqual(len(prev_hits), 1)
-        # Turn OFF: stays linked as a pass-through (still forwards to prev_cb, draws nothing of ours, never writes NULL)
+        # Turn OFF: hub stays at [ge+0x22c] (still forwards to prev_cb, slot 0 cleared to 0, never writes NULL)
         c.call("hud_life", 0)
-        self.assertEqual(c.ge_slot(), (expected_cb, 1))
+        self.assertEqual(c.ge_slot(), (cb, 1))
         prev_hits.clear(); c.gfx_events.clear()
         c.post_render()
         self.assertEqual(len(prev_hits), 1)
@@ -398,12 +407,14 @@ class TestCinemaHudGpu(unittest.TestCase):
         c = Cam(cfg=[3, 1, 0], in_scene=0)  # Thick (8px), Blink ON
         c.call("hud_life", 1)
         c.rec = 1
+        c.now_ms = 100
         c.call("hud_step", 100)  # 100/500 = 0 -> visible
         c.gfx_events.clear()
         c.post_render()
         rects = [e for e in c.gfx_events if e[0] == "rect"]
         self.assertEqual(rects[0], ("rect", COL_RED, (0, 0, 640, 8)))
 
+        c.now_ms = 600
         c.call("hud_step", 600)  # 600/500 = 1 -> blink off
         c.gfx_events.clear()
         c.post_render()
@@ -459,15 +470,19 @@ class TestCinemaHudGpu(unittest.TestCase):
         self.assertEqual(len(rects), 4)
         self.assertTrue(all(r[1] == COL_YELLOW for r in rects))
 
-    def test_11_periodic_pr_log(self):
+    def test_11_periodic_pr_log_and_zero_threads(self):
         c = Cam(cfg=[2, 0, 1], in_scene=1)
         c.call("hud_life", 1)
-        c.call("hud_step", 100)
+        self.assertEqual(getattr(c, "clone_calls", 0), 0)
+        c.now_ms = 100
         c.post_render()
+        c.now_ms = 120
         c.post_render()
+        c.now_ms = 10200
         c.call("hud_step", 10200)
         self.assertTrue(any("hud_pr 00020002" in x for x in c.log), c.log)
         self.assertTrue(any("hud_pr_sc 00000002" in x for x in c.log), c.log)
+        self.assertEqual(getattr(c, "clone_calls", 0), 0)
 
 
 if __name__ == "__main__":
