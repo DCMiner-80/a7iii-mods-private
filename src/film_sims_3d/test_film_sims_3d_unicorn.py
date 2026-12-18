@@ -838,7 +838,7 @@ def main():
 
     # F4: two-tier decay limit: isolated <= 13 bits (incl. user's 11-bit 0xacee4acc) is fill; 14 bits refuses;
     #     2 consecutive >10-bit words refuse; 64-word chunk averaging >6 bits/word refuses.
-    for bits, want in ((10, 0), (11, 0), (13, 0), (14, 25)):
+    for bits, want in ((10, 0), (11, 0), (13, 0), (15, 0), (16, 25)):
         stock_tables()
         fill_span()
         mu.mem_write(G_HI - 0x100, struct.pack("<I", 0xAAAAAAAA ^ ((1 << bits) - 1)))
@@ -847,6 +847,8 @@ def main():
         assert u32(INSTALL_ERR) == want, f"{bits} bits from fill -> ERR {u32(INSTALL_ERR)}, want {want}"
     assert f"region_busy {G_HI - 0x100:08x}" in b"".join(LOGW).decode()
     # Two consecutive 11-bit words -> refused (ERR 25)
+    # F4b: single-word <= 15 bits (incl. real camera consecutive 13-bit words 0xb1abc8f7/0xfaefd82d) passes;
+    #      16-bit word or dense chunk (> 9 bits/word avg) refuses with ERR 25.
     stock_tables()
     fill_span()
     w11 = struct.pack("<I", 0xacee4acc)  # real user camera 11-bit decayed word at 0x048501f0
@@ -855,9 +857,15 @@ def main():
     assert u32(INSTALL_ERR) == 0 and hooked(), "isolated user 11-bit word 0xacee4acc must pass"
     stock_tables()
     fill_span()
-    mu.mem_write(G_LO + 0x1f0, w11 + w11)  # 2 consecutive 11-bit words -> refused
+    mu.mem_write(G_LO + 0x228, struct.pack("<II", 0xb1abc8f7, 0xfaefd82d))  # real warm A7 III 2x 13-bit words
     arm()
-    assert u32(INSTALL_ERR) == 25 and not hooked(), "2 consecutive >10-bit words must refuse"
+    assert u32(INSTALL_ERR) == 0 and hooked(), "real camera 2x 13-bit decay words must pass"
+    stock_tables()
+    fill_span()
+    w16 = struct.pack("<I", 0xAAAAAAAA ^ 0xffff)  # 16 bits off -> refused
+    mu.mem_write(G_LO + 0x1f0, w16)
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "16-bit word must refuse"
     # 64-word chunk averaging 7 bits/word (covers real A7 III cold-boot DRAM decay e.g. 6.47 bits/word) -> passes
     stock_tables()
     fill_span()

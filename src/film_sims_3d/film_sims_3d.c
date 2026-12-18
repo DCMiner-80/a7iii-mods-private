@@ -211,8 +211,7 @@ static int phys_write(int fd, uint32_t pa, const void *in, uint32_t len) {
  * a random word passes with p ~ 2.5%, a block of real data never does). The kit window counts as
  * free only if every word of it AND of a 64 KiB guard on each side is fill: any other word refuses. */
 #define RTOS_FILL      0xAAAAAAAAu
-#define FILL_SOFT_BITS 10u   /* normal single-word decay ceiling */
-#define FILL_HARD_BITS 13u   /* max isolated single-word DRAM decay (seen: 11 bits on multiple A7 III units) */
+#define FILL_HARD_BITS 15u   /* max single-word DRAM decay (seen: consecutive 13-bit words on warm A7 III) */
 #define FILL_CHUNK_MAX 576u  /* <= 9.0 bits/word average across a 64-word (256 B) chunk (real RTOS data ~16 bits/word) */
 #define KIT_GUARD      0x00010000u
 static uint32_t popcount32(uint32_t v) {
@@ -224,21 +223,20 @@ static uint32_t fill_bits(uint32_t w) {
     return w == 0u ? 0u : popcount32(w ^ RTOS_FILL);
 }
 /* Two-tier DRAM fill check over a contiguous span of words:
- *  - rejects any word > FILL_HARD_BITS (13) bits off 0xAAAAAAAA,
- *  - rejects any 2 consecutive words > FILL_SOFT_BITS (10) bits off 0xAAAAAAAA,
- *  - rejects any 64-word (256 B) chunk whose sum of bit flips exceeds FILL_CHUNK_MAX (384, avg > 6 bits/word).
- * Allows isolated 11-13 bit DRAM decay words (e.g. 0xacee4acc) while still rejecting real RTOS writes. */
+ *  - rejects any word > FILL_HARD_BITS (15) bits off 0xAAAAAAAA (catches RTOS code/pointers/small ints),
+ *  - rejects any 64-word (256 B) chunk whose sum of bit flips exceeds FILL_CHUNK_MAX (576, avg > 9 bits/word).
+ * Allows warm/cold LPDDR3 decay words up to 15 bits while still rejecting real RTOS writes (~16 bits/word avg). */
 static int fill_span_ok(const volatile uint32_t *words, uint32_t count,
                         uint32_t *prev_soft, uint32_t *fail_idx, uint32_t *max_bits) {
+    (void)prev_soft;
     uint32_t chunk_sum = 0u, chunk_n = 0u;
     for (uint32_t i = 0u; i < count; i++) {
         uint32_t b = fill_bits(words[i]);
         if (max_bits && b > *max_bits) *max_bits = b;
-        if (b > FILL_HARD_BITS || (b > FILL_SOFT_BITS && *prev_soft)) {
+        if (b > FILL_HARD_BITS) {
             if (fail_idx) *fail_idx = i;
             return 0;
         }
-        *prev_soft = (b > FILL_SOFT_BITS) ? 1u : 0u;
         chunk_sum += b;
         if (++chunk_n == 64u) {
             if (chunk_sum > FILL_CHUNK_MAX) {
