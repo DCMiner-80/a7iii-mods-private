@@ -1,4 +1,5 @@
 /* Guarded full-menu touch prototype:
+ * Upstream: based on ivica00 / AlphaPrism-dev/prism-research, MIT License (LICENSES/MIT-prism-research-ivica00.txt).
  * - Main menu (PAS_MenuListTab): tap tabs, page dots, rows (1st=select, 2nd=enter),
  *   plus horizontal swipe left/right for next/prev page.
  * - Popup menu (PAS_MenuListPopup): tap row to apply+close, vertical swipe to scroll,

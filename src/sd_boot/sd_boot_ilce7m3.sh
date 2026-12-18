@@ -1,4 +1,6 @@
 #!/bin/sh
+# Upstream: ivica00 / AlphaPrism-dev/prism-research (tools/native_camera/mlv2/sd_boot_ilce7m3.sh), MIT License.
+# See LICENSES/MIT-prism-research-ivica00.txt.
 # ILCE-7M3 4.04 SD worker, started by mlv2_sd_boot_hook.so (built with MLV2_TARGET_ILCE6400A, which
 # matches /usr/bin/im.elf) through /etc/ld.so.preload. The package builder pins the archive digest
 # with "set -- <sha256>" right after this header (tools/research/package_mlv2_sd.py convention).

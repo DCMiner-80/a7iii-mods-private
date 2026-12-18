@@ -1,4 +1,6 @@
 /* Mod Loader v2 guard (RAM-only): installs the v2 shim and points the three view hooks at it.
+ * Upstream: forked from ivica00 / AlphaPrism-dev/prism-research (tools/native_camera/mlv2/mlv2_guard.c), MIT License.
+ * See LICENSES/MIT-prism-research-ivica00.txt.
  *
  * Usage: mlv2_guard check|install|upgrade REQUEST_FILE   (or: mlv2_guard fnv FILE)
  *   check   : report hook state (stock / v1 / v2) and shim cave state; no writes

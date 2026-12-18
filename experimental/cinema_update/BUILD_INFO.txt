@@ -1,6 +1,6 @@
 EXPERIMENTAL Cinema Update pack (branch cinema-update). Not a stable release.
-MLV2.TAR  296960 B  dc7849f1f7d088a4380794e0256f6c3a5f0b6ac0305056a2d0ecb86243ae7713
-libJit.so 17116 B  42307eaa09bbc1b0ae0201c20dfafae1c23656c9a59b452694a0bbf6a8085525
+MLV2.TAR  296960 B  7ab53d8ea9f027704a7d881fb98cd93c6ad40241e607d423499b0c17c63fddeb
+libJit.so 17116 B  abd727d4a87a7bb6fae4d457e41d76f1cf6ab73d4d32df27c923094d9a0001e1
   Pro422Advanced.mod     Pro 422 Advanced       6220 B  hooks []
   CinemaHUD.mod          Cinema HUD             5440 B  hooks []
   Face120p.mod           Face Track 120p        2848 B  hooks []

@@ -23,7 +23,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Packs & Included Mods
 
-- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `dc7849f1…` + `libJit.so` `42307eaa…` *(recommended — includes Pro 422 Advanced, Cinema HUD, **Face Track 120p**, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
+- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `7ab53d8e…` + `libJit.so` `abd727d4…` *(recommended — includes Pro 422 Advanced, Cinema HUD, **Face Track 120p**, zero-blink GPU overlays, and Film Sims 3D `ERR 25` fix)*
 - **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
 
 | Mod | What it does | Status |
@@ -121,10 +121,10 @@ python3 -m venv .venv
 
 | Component | Credits |
 |---|---|
-| **MLV2, MODS Tab, Arri Curves, Full Touch Menu, Mods Tab Look** | **[ivica00](https://github.com/ivica00)** & [bionz-x-research](https://github.com/ivica00/bionz-x-research) contributors (MIT) |
+| **MLV2, MODS Tab, USB-to-RAM Launcher (`run_a7m3_ram_test.py`, `mlv2_ram_launch.sh`), MLV2 Guard (`mlv2_guard.c`), SD-Boot Hook & Worker (`sd_boot_hook.c`, `sd_boot_ilce7m3.sh`), Arri Curves, Full Touch Menu, Mods Tab Look, A7 III FW 4.04 SMOD v2 Toolchain & QEMU `sony-a7m3` Target** | **[ivica00](https://github.com/ivica00)** & [AlphaPrism-dev/prism-research](https://github.com/AlphaPrism-dev/prism-research) (formerly `ivica00/bionz-x-research`) contributors (MIT) |
 | **Recipe Lab** | **André Domingues ([voxivoid](https://github.com/voxivoid))** — [recipe-lab-sony-pmca](https://github.com/voxivoid/recipe-lab-sony-pmca) (GPL-3.0) |
 | **Film Sims 3D** | **[nolan2628](https://github.com/nolan2628)** — [ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) (GPL-3.0) |
 | **Sony USB Transport** | **[ma1co](https://github.com/ma1co)** & [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) contributors (MIT) |
 | **Pro 422 Advanced, Cinema HUD, Face Track 120p, 6K 24p/30p, Remove NTSC/PAL Banner, Zero-Blink GPU `postRender` & A7 III Integration** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** & community contributors |
 
-Upstream GPL-3.0 and MIT licences remain in effect; see [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/).
+Upstream GPL-3.0 and MIT licences remain in effect; see [`LICENSES/`](LICENSES/) (and [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/)).

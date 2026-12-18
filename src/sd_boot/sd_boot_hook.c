@@ -1,4 +1,6 @@
-/* Standalone + joint SD worker preload hook (-nostdlib ARM EABI, zero libc imports). */
+/* Standalone + joint SD worker preload hook (-nostdlib ARM EABI, zero libc imports).
+ * Upstream: forked from ivica00 / AlphaPrism-dev/prism-research (tools/native_camera/mlv2/sd_boot_hook.c), MIT License.
+ * See LICENSES/MIT-prism-research-ivica00.txt. */
 #define TARGET_IM       "/usr/bin/im.elf"
 #define TARGET_DEBUGGER "/setting/a6400_usb_debugd.elf"
 #define DISABLE_FLAG    "/setting/disable_sd_boot"

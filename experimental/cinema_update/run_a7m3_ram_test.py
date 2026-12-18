@@ -1,5 +1,8 @@
 """Fail-safe USB-to-RAM host runner for the ILCE-7M3 (a7 III) FW 4.04 Mod Loader v2 test (v3).
 
+Upstream: forked from ivica00 / AlphaPrism-dev/prism-research (tools/research/run_a7m3_ram_test.py), MIT License.
+See LICENSES/MIT-prism-research-ivica00.txt.
+
 Stages MLV2.TAR directly over USB into /tmp_bt/mlv2/ (RAM tmpfs) — no SD card needed:
   1. Verifies MLV2.TAR and libJit.so SHA-256 digests before touching USB.
   2. Checks USB PID (accepts only 054C:0C02 Mass Storage or 054C:0336 service mode).
@@ -25,11 +28,11 @@ import time
 PINNED_FILES = {
     "MLV2.TAR": (
         296960,
-        "dc7849f1f7d088a4380794e0256f6c3a5f0b6ac0305056a2d0ecb86243ae7713",
+        "7ab53d8ea9f027704a7d881fb98cd93c6ad40241e607d423499b0c17c63fddeb",
     ),
     "libJit.so": (
         17116,
-        "42307eaa09bbc1b0ae0201c20dfafae1c23656c9a59b452694a0bbf6a8085525",
+        "abd727d4a87a7bb6fae4d457e41d76f1cf6ab73d4d32df27c923094d9a0001e1",
     ),
 }
 

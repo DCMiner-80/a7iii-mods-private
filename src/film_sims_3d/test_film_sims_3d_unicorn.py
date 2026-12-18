@@ -858,13 +858,20 @@ def main():
     mu.mem_write(G_LO + 0x1f0, w11 + w11)  # 2 consecutive 11-bit words -> refused
     arm()
     assert u32(INSTALL_ERR) == 25 and not hooked(), "2 consecutive >10-bit words must refuse"
-    # 64-word chunk averaging 7 bits/word (> 6 bits/word cap) -> refused
+    # 64-word chunk averaging 7 bits/word (covers real A7 III cold-boot DRAM decay e.g. 6.47 bits/word) -> passes
     stock_tables()
     fill_span()
     w7 = struct.pack("<I", 0xAAAAAAAA ^ 0x7f)  # 7 bits off
     mu.mem_write(G_LO + 0x200, w7 * 64)
     arm()
-    assert u32(INSTALL_ERR) == 25 and not hooked(), "64-word chunk > 6 bits/word avg must refuse"
+    assert u32(INSTALL_ERR) == 0 and hooked(), "64-word chunk <= 9 bits/word avg must pass"
+    # 64-word chunk averaging 10 bits/word (> 9 bits/word cap) -> refused
+    stock_tables()
+    fill_span()
+    w10 = struct.pack("<I", 0xAAAAAAAA ^ 0x3ff)  # 10 bits off
+    mu.mem_write(G_LO + 0x200, w10 * 64)
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "64-word chunk > 9 bits/word avg must refuse"
     stock_tables()
     # F5: the camera's 7-bit word (0x2e2298aa at 0x04860f4c, 2026-12-07 23:56) is fill
     stock_tables()

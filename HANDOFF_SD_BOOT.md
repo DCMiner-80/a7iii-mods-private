@@ -1,6 +1,7 @@
 # Handoff — Safe SD-Card Auto-Boot Companion for Sony A7 III (`ILCE-7M3` FW `4.04`)
 
 **Date:** 2026-12-09
+**Upstream Attribution:** `src/sd_boot/sd_boot_hook.c` and `src/sd_boot/sd_boot_ilce7m3.sh` are forked from **[ivica00](https://github.com/ivica00)** / **[AlphaPrism-dev/prism-research](https://github.com/AlphaPrism-dev/prism-research)** (`tools/native_camera/mlv2/sd_boot_hook.c` and `tools/native_camera/mlv2/sd_boot_ilce7m3.sh`, MIT License — see `LICENSES/MIT-prism-research-ivica00.txt`).
 **Status:** **100% OFFLINE-PROVEN** (built, audited, 6/6 Unicorn PASS, 3-boot QEMU `sony-a7m3` cold-boot + hot-eject + no-SD stock + clean-uninstall PASS). **NOT YET INSTALLED ON PHYSICAL CAMERA** (zero changes made to camera flash or to the working RAM-only USB pack).
 
 ---

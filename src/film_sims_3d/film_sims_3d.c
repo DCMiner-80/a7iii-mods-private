@@ -212,8 +212,8 @@ static int phys_write(int fd, uint32_t pa, const void *in, uint32_t len) {
  * free only if every word of it AND of a 64 KiB guard on each side is fill: any other word refuses. */
 #define RTOS_FILL      0xAAAAAAAAu
 #define FILL_SOFT_BITS 10u   /* normal single-word decay ceiling */
-#define FILL_HARD_BITS 13u   /* max isolated single-word DRAM decay (seen: 11 bits on two A7 III units) */
-#define FILL_CHUNK_MAX 384u  /* <= 6.0 bits/word average across a 64-word (256 B) chunk */
+#define FILL_HARD_BITS 13u   /* max isolated single-word DRAM decay (seen: 11 bits on multiple A7 III units) */
+#define FILL_CHUNK_MAX 576u  /* <= 9.0 bits/word average across a 64-word (256 B) chunk (real RTOS data ~16 bits/word) */
 #define KIT_GUARD      0x00010000u
 static uint32_t popcount32(uint32_t v) {
     uint32_t n = 0u;
@@ -249,7 +249,7 @@ static int fill_span_ok(const volatile uint32_t *words, uint32_t count,
             chunk_n = 0u;
         }
     }
-    if (chunk_n && chunk_sum > chunk_n * 6u) {
+    if (chunk_n && chunk_sum > chunk_n * 9u) {
         if (fail_idx) *fail_idx = count - chunk_n;
         return 0;
     }
