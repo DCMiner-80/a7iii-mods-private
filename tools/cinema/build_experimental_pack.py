@@ -23,8 +23,8 @@ import build_custom_pack as bcp  # noqa: E402
 OUT = ROOT / "experimental" / "cinema_update"
 EXP = ROOT / "components" / "experimental"
 MAX_MODS = 16
-ORDER = ["Pro422Advanced.mod", "CinemaHUD.mod", "FilmSims3D.mod", "RecipeLab.mod", "ArriCurves.mod",
-         "MenuTouchFull.mod", "NoTvNag.mod", "Sixk2430.mod", "ModsTabLook.mod"]
+ORDER = ["Pro422Advanced.mod", "CinemaHUD.mod", "Face120p.mod", "FilmSims3D.mod", "RecipeLab.mod",
+         "ArriCurves.mod", "MenuTouchFull.mod", "NoTvNag.mod", "Sixk2430.mod", "ModsTabLook.mod"]
 EXCLUDE = {"Pro422Bitrate.mod"}
 PROD = ["MLV2.TAR", "libJit.so", "manifest.json", "run_a7m3_ram_test.py"]
 
@@ -90,7 +90,8 @@ def main():
     anchor = '    "/tmp_bt/mods/sixk_2430.log",\n'
     assert runner.count(anchor) == 1
     runner = runner.replace(anchor, anchor + '    "/tmp_bt/mods/cinema_hud.log",\n'
-                                              '    "/tmp_bt/mods/pro_422_advanced.log",\n')
+                                              '    "/tmp_bt/mods/pro_422_advanced.log",\n'
+                                              '    "/tmp_bt/mods/face_120p.log",\n')
     (OUT / "run_a7m3_ram_test.py").write_text(runner)
     (OUT / "BUILD_INFO.txt").write_text(
         "EXPERIMENTAL Cinema Update pack (branch cinema-update). Not a stable release.\n"

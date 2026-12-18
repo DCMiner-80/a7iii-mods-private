@@ -24,12 +24,12 @@ import time
 
 PINNED_FILES = {
     "MLV2.TAR": (
-        286720,
-        "5fea6c2f49ef12ecc962a4ae885a977e72941c994f329a14f2bd5952d775e642",
+        296960,
+        "dc7849f1f7d088a4380794e0256f6c3a5f0b6ac0305056a2d0ecb86243ae7713",
     ),
     "libJit.so": (
         17116,
-        "67d9352b4c9318197b67f37dda0f635757e9f8d256068f21663a3bdaba0ec912",
+        "42307eaa09bbc1b0ae0201c20dfafae1c23656c9a59b452694a0bbf6a8085525",
     ),
 }
 
@@ -332,6 +332,7 @@ FETCH_LOG_PATHS = (
     "/tmp_bt/mods/sixk_2430.log",
     "/tmp_bt/mods/cinema_hud.log",
     "/tmp_bt/mods/pro_422_advanced.log",
+    "/tmp_bt/mods/face_120p.log",
 )
 # GET_FILE2 joins SET_FILE_PATH to the Jiritsu area base (/tmp/jiritsu) without a `..` filter; bionz E0811
 # read /tmp_bt on 4.04 with the relative form `../../tmp_bt/<name>`. The absolute form is the fallback.

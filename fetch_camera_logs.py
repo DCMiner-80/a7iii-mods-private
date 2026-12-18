@@ -89,7 +89,7 @@ def build_report(out_dir: Path, results: dict[str, str]) -> str:
     for cam_path, status in results.items():
         lines.append(f"  {cam_path}: {status}")
 
-    for name in ("receipt", "mod_loader.log", "film_sims_3d.log", "recipe_lab.log",
+    for name in ("receipt", "mod_loader.log", "face_120p.log", "film_sims_3d.log", "recipe_lab.log",
                  "cinema_hud.log", "pro_422_advanced.log", "pro_422_bitrate.log"):
         p = out_dir / name
         if not p.exists():

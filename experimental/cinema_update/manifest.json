@@ -5,12 +5,12 @@
   "stable": false,
   "files": {
     "MLV2.TAR": {
-      "bytes": 286720,
-      "sha256": "5fea6c2f49ef12ecc962a4ae885a977e72941c994f329a14f2bd5952d775e642"
+      "bytes": 296960,
+      "sha256": "dc7849f1f7d088a4380794e0256f6c3a5f0b6ac0305056a2d0ecb86243ae7713"
     },
     "libJit.so": {
       "bytes": 17116,
-      "sha256": "67d9352b4c9318197b67f37dda0f635757e9f8d256068f21663a3bdaba0ec912"
+      "sha256": "42307eaa09bbc1b0ae0201c20dfafae1c23656c9a59b452694a0bbf6a8085525"
     },
     "Pro422Advanced.mod": {
       "display_name": "Pro 422 Advanced",
@@ -21,6 +21,11 @@
       "display_name": "Cinema HUD",
       "bytes": 5440,
       "sha256": "17125fac69aefb2d88ce825ea817f207701db1e59234d0421656bcda69977afd"
+    },
+    "Face120p.mod": {
+      "display_name": "Face Track 120p",
+      "bytes": 2848,
+      "sha256": "9af3f91dc91a818c59b099782be796d19d581b53e40b88cf14e1b56de060da20"
     },
     "FilmSims3D.mod": {
       "display_name": "Film Sims 3D",
