@@ -2,6 +2,13 @@
 
 Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-7M3`), Firmware 4.04 only**. Adds a **MODS** tab (`MENU → tab 7`) without flashing camera firmware.
 
+> [!WARNING]
+> **Known stability issue — Film Sims 3D & Recipe Lab**
+>
+> Both mods may cause unexpected camera restarts, which can interrupt recording and clear the RAM-loaded mods. I've been working on several fixes, but intermittent restarts still occur, and I'm still investigating the underlying cause.
+>
+> For now, use these mods only for testing, personal projects, or non-critical shoots where an unexpected restart is acceptable. **Keep both mods disabled during important weddings, paid shoots, live events, or any recording that cannot be repeated.** Camera-verified functionality does not mean long-term stability is guaranteed.
+
 ## ⚠️ Disclaimer — Use at Your Own Risk
 
 > [!CAUTION]
@@ -31,8 +38,8 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 | **Pro 422 Advanced** | Per-mode H.264 High 4:2:2 10-bit (`4K 24p/30p`, `HD 24p/30p/60p/120p`: Stock / 100M / 150M / 194M / 200M) + optional `v7h` oversampled APS-C 1080p 60p | Camera-verified |
 | **Cinema HUD** | Recording red frame (Off / Thin / Medium / Thick, optional blink) + `1:1` / `4:5` / `9:16` framing guides via GPU `postRender` (**zero blink**) | Camera-verified |
 | **Face Track 120p** | Unlocks real-time **Face Detection & Face Priority AF** in `XAVC S HD 120p / 100p` (live view + recording, works alongside Pro 422 Advanced 200M) | Camera-verified |
-| **Film Sims 3D** | 56 hardware 3D-LUT looks (video & JPEG), zero-blink GPU movie banner, two-tier DRAM decay guard (`ERR 25` fix), clean 32 KiB RAM wipe on OFF | Camera-verified |
-| **Recipe Lab** | 77 colour recipes (Creative Style / WB / DRO). Left/Right = recipe, Up/Down = group, ENTER locks. Zero-blink GPU movie banner | Camera-verified |
+| **Film Sims 3D** | 56 hardware 3D-LUT looks (video & JPEG), zero-blink GPU movie banner, two-tier DRAM decay guard (`ERR 25` fix), clean 32 KiB RAM wipe on OFF | Camera-verified; known restart risk |
+| **Recipe Lab** | 77 colour recipes (Creative Style / WB / DRO). Left/Right = recipe, Up/Down = group, ENTER locks. Zero-blink GPU movie banner | Camera-verified; known restart risk |
 | **6K 24p/30p** | Oversampled 1080p 24p/30p recording (follow activation steps below) | Camera-verified |
 | **Remove NTSC/PAL Banner** | Suppresses the startup NTSC/PAL warning after an OFF/ON cycle | Camera-verified |
 | **Arri Curves** | S-Log3 ARRI-style gamma curve (`bionz-x-research`) | Included as-is |
@@ -42,7 +49,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 **Key notes:**
 - **Pro 422** outputs 10-bit coded 4:2:2 H.264 (the underlying sensor/ISP remains 8-bit; gains are higher bitrate, 4:2:2 chroma, and 10-bit coding precision). Camera playback cannot decode 4:2:2 10-bit — use VLC or DaVinci Resolve.
 - **Face Track 120p:** Toggle **MODS → Face Track 120p → ON**, then enable **MENU → Camera 1 → Face/Eye AF Set. → Face/Eye Prty in AF → ON** (and **Face Dtct Frame Dsp → ON**). Switch Record Setting out of 120p and back once if needed to re-init the 120p sequence.
-- **Cinema HUD**, **Film Sims 3D**, and **Recipe Lab** chain cleanly on `GraphicsEngine::postRender` and can run simultaneously in Movie mode with zero blink.
+- **Cinema HUD**, **Film Sims 3D**, and **Recipe Lab** use chained `GraphicsEngine::postRender` overlays for zero-blink rendering in Movie mode. Film Sims 3D and Recipe Lab remain experimental and may cause unexpected restarts; see the stability warning above.
 - **Diagnostics:** Run `sudo .venv/bin/python fetch_camera_logs.py` (macOS) or `.\.venv\Scripts\python.exe fetch_camera_logs.py` (Admin PowerShell) while the camera is still powered on to pull read-only RAM logs and auto-decode `ERR 25`.
 
 ### ⚠️ 6K 24p/30p — Mandatory Activation Steps
