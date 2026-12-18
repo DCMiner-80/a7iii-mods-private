@@ -2,8 +2,10 @@
 
 Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-7M3`), Firmware 4.04 only**. Adds a **MODS** tab (`MENU → tab 7`) without flashing camera firmware.
 
-> [!NOTE]
-> **Stability Update (2026-12-18):** Fixed the intermittent camera restarts when toggling **Film Sims 3D**, **Recipe Lab**, and **Cinema HUD** ON/OFF. All three now share a permanent, cycle-proof GPU `postRender` hub (`PRH1`) and run with **zero background `clone()` threads** across all 10 mods. As with any experimental RAM mod, test on non-critical shoots first.
+> [!TIP]
+> **Now Stable (2026-12-18):** The intermittent camera restarts and `ERR 25` issues on **Film Sims 3D**, **Recipe Lab**, and **Cinema HUD** are **fixed and camera-verified**. All three now share a reload-safe GPU `postRender` hub (`PRH1`) with **zero background threads** across all 10 mods and zero-blink overlays in both Photo and Movie modes.
+>
+> **Important when updating from an older build:** Perform the **Full Cold Reset (capacitor drain)** in Step 1 below before loading the new pack so leftover RAM from previous builds is completely cleared.
 
 ## ⚠️ Disclaimer — Use at Your Own Risk
 
@@ -12,7 +14,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 >
 > - **Sony A7 III (`ILCE-7M3`), Firmware `4.04` ONLY.** Never run on other models or firmware versions.
 > - **Test on non-critical shoots first.** Use a charged battery, keep backups, and never unplug USB or pull the battery during an active transfer or recording.
-> - **Return to stock:** power OFF, pull the battery for **10–15 s**, then reinsert.
+> - **Return to stock (Full Cold Reset):** power OFF, remove the battery, flip the power switch **ON for 5 seconds** (drains internal capacitor), flip **OFF**, wait **10 seconds**, then reinsert the battery.
 
 ## Camera-Verified Proof
 
@@ -26,7 +28,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Packs & Included Mods
 
-- **Latest Cinema Update (`experimental/cinema_update/`):** `MLV2.TAR` `c9dd80f0…` + `libJit.so` `34e2c16b…` *(recommended — includes Pro 422 Advanced, Cinema HUD, **Face Track 120p**, zero-blink GPU overlays in Photo & Movie mode, shared reload-safe `PRH1` GPU hub, zero background threads, and Film Sims 3D `ERR 25` fix)*
+- **Cinema Update — Stable (`experimental/cinema_update/`):** `MLV2.TAR` `c9dd80f0…` + `libJit.so` `34e2c16b…` *(recommended — Pro 422 Advanced, Cinema HUD, **Face Track 120p**, Film Sims 3D, Recipe Lab, shared reload-safe `PRH1` GPU hub, zero-blink Photo & Movie overlays, zero background threads, and `ERR 25` fix)*
 - **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
 
 | Mod | What it does | Status |
@@ -60,11 +62,14 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Installation (macOS, Windows, Android)
 
-### 1. Prepare the Camera (All Platforms)
-- Verify **ILCE-7M3 FW 4.04** (`MENU → Setup → Version`).
-- Charge battery, back up footage, remove SD cards (recommended on desktop; required on Android).
-- Cold reset: power OFF, pull battery **10–15 s**, reinsert, power ON.
-- Set **Network → Bluetooth Function → Off** (power-cycle if it was on) and **Setup → USB Connection → Mass Storage**. Use a reliable USB data cable.
+### 1. Prepare the Camera (All Platforms — Required Steps)
+1. **Verify model & firmware:** Confirm **ILCE-7M3 FW 4.04** (`MENU → Setup → Version`).
+2. **Battery & SD cards:** Use a charged battery, back up footage, and remove SD cards (recommended on desktop; required on Android).
+3. **Full Cold Reset (capacitor drain — required when updating from an older pack or if you ever saw `ERR 25`):**
+   - Power **OFF** and **remove the battery**.
+   - With the battery removed, flip the camera power switch **ON for 5 seconds** (drains the internal capacitor so DRAM fully clears).
+   - Flip the power switch **OFF**, wait **10 seconds**, reinsert the battery, and power **ON**.
+4. **Camera settings:** Set **Network → Bluetooth Function → Off** (power-cycle if it was on) and **Setup → USB Connection → Mass Storage**. Use a reliable USB data cable (not charge-only).
 
 ### 2. macOS
 ```bash
@@ -117,8 +122,9 @@ python3 -m venv .venv
    - Power OFF the camera, reinsert your SD cards, power ON, and test before important shoots.
 
 ### 5. Return to Stock / Troubleshooting
-- **Return to stock:** stop recording, power OFF, pull battery **10–15 s**, reinsert.
-- If an install fails, do not blindly retry — save logs, perform a cold reset, and check drivers/USB cable.
+- **Return to stock (Full Cold Reset):** stop recording, power OFF, remove the battery, flip power **ON for 5 s** (capacitor drain), flip **OFF**, wait **10 s**, and reinsert the battery.
+- **If Film Sims 3D shows `ERR 25`:** a quick battery pull can leave DRAM alive on the internal capacitor — run the **Full Cold Reset** above and reload.
+- If an install fails, do not blindly retry — run `fetch_camera_logs.py` to save logs, perform a Full Cold Reset, and check drivers/USB cable.
 
 ## Credits & Licensing
 
