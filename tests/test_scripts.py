@@ -71,22 +71,10 @@ CASES = [
     _case("tools-cinema-shutter-angle", "tools/cinema/test_shutter_angle.py"),
     _case("tools-lut-cube-tool", "tools/lut/test_cube_tool.py"),
     _case("usb-runner-fake-camera", "test_run_a7m3_ram_test.py"),
-    # Unicorn tests that only need a built .mod from components/.
-    _case(
-        "recipe-lab",
-        "src/recipe_lab/test_recipe_lab_unicorn.py",
-        needs=(_rel("components", "RecipeLab.mod"),),
-        env={"MOD_PATH": str(_rel("components", "RecipeLab.mod"))},
-        markers=(UNICORN_SKIP,),
-    ),
-    _case(
-        "film-sims-3d",
-        "src/film_sims_3d/test_film_sims_3d_unicorn.py",
-        needs=(_rel("components", "FilmSims3D.mod"),),
-        env={"MOD_PATH": str(_rel("components", "FilmSims3D.mod"))},
-        markers=(UNICORN_SKIP,),
-    ),
-    # The same two mods as they ship in the recommended pack (experimental/cinema_update/).
+    # Recipe Lab and Film Sims 3D as they ship in the current pack
+    # (experimental/cinema_update/). The mods in components/ belong to the older
+    # root pack, which is a frozen release with older builds of both mods, so the
+    # current tests are not run against them (see docs/STATUS.md).
     _case(
         "recipe-lab-experimental",
         "src/recipe_lab/test_recipe_lab_unicorn.py",

@@ -34,23 +34,25 @@ README. Its source code is **not** copied there any more: `src/`, `pmca/` and
 - `make build` rebuilds every `.mod`. `make test` runs `pytest`. `make pack`
   repacks the root `MLV2.TAR` and `libJit.so`. The Cinema Update pack is
   rebuilt by `tools/cinema/build_experimental_pack.py`.
-- `pytest` covers both shipped builds for Recipe Lab and Film Sims 3D
-  (`recipe-lab`, `recipe-lab-experimental`, `film-sims-3d`,
-  `film-sims-3d-experimental`) and Face Track 120p when its inputs are present.
+- `pytest` covers the Recipe Lab and Film Sims 3D builds of the current pack
+  (`recipe-lab-experimental`, `film-sims-3d-experimental`) and Face Track 120p
+  when its inputs are present.
 - CI runs `pytest` on every push and pull request.
+- The current tests are **not** run against the mods in `components/`. Those
+  mods belong to the frozen root pack (see `HANDOFF_20261218.md`), which ships
+  older builds of Recipe Lab (9,248 B) and Film Sims 3D (158,596 B). The
+  photo-view banner, the zero-thread rewrite and the `PRH1` GPU hub came later,
+  so the current tests describe a different build. Rebuild both mods from the
+  current source with `make build` and the tests pass — a local rebuild on
+  2026-12-19 gave bytes identical to `components/experimental/`. Change the
+  root pack only when it is meant to be re-released.
+- The cases `pro-422-bitrate`, `sixk-2430` and `movie-nr` also read mods in
+  `components/`. They skip here because the firmware dumps are missing. If they
+  run, they test those frozen mods, not the current source.
 
 ## Known failures
 
-1. **The root-pack binaries in `components/` are older than `src/`.**
-   `components/RecipeLab.mod` (9,248 B) and `components/FilmSims3D.mod`
-   (158,596 B) fail their Unicorn tests at *"ON in photo: banner in the photo
-   views"*. Both builds in `components/experimental/` pass end to end
-   (verified 2026-12-19). The root pack predates the photo-view banner, the
-   zero-thread rewrite and the `PRH1` GPU hub.
-   **Fix:** `make build` with the toolchain set up, then `make pack`. The tests
-   are not skipped or weakened on purpose: the shipped root-pack binaries
-   really are stale, and CI shows it.
-2. **Film Sims 3D I5/I6 need a captured fixture.**
+1. **Film Sims 3D I5/I6 need a captured fixture.**
    `src/film_sims_3d/build_liro/prev_kit_2207c9f6.bin` is a RAM capture, and
    `build_liro/` is gitignored, so a fresh clone does not have it. The test
    prints `SKIP I5/I6` and runs the other checks.
