@@ -7,6 +7,13 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 >
 > **Important when updating from an older build:** Perform the **Full Cold Reset (capacitor drain)** in Step 1 below before loading the new pack so leftover RAM from previous builds is completely cleared.
 
+> [!CAUTION]
+> **SECURITY WARNING — malicious GitHub comments**
+>
+> Attackers have posted fake USB troubleshooting instructions in this repository's issue threads to trick users into running malicious PowerShell commands. **Do not copy and run commands from untrusted comments, especially those that download and immediately execute remote scripts (e.g. `Invoke-RestMethod` combined with `Invoke-Expression`, or their aliases).** A confirmed example used the malware-delivery domain `syslog[.]sbs` ([ThreatFox security report](https://threatfox.abuse.ch/ioc/2109388/)).
+>
+> Use only the installer, APK and documented commands published by this repository's maintainer. Report suspicious comments instead of running them. If you've already executed a suspicious command, disconnect the affected computer from the network, treat it as potentially compromised, scan it using trusted security software, and secure your accounts from a clean device.
+
 ## ⚠️ Disclaimer — Use at Your Own Risk
 
 > [!CAUTION]
