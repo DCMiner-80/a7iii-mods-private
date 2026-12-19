@@ -104,18 +104,20 @@ python3 -m venv .venv
    ```
 
 ### 4. Android Mod Installer (USB OTG, Experimental)
-**[Download Android Mod Installer APK (Google Drive)](https://drive.google.com/file/d/1VVinSXCSQR8FPWaQTiIj3adQPrvwd5h8/view?usp=sharing)** *(source on [`android-mod-installer`](https://github.com/abetllacer/a7iii-mods-private/tree/android-mod-installer/android))*
+**[Download Android Mod Installer — Cinema v0.8.4 APK](https://github.com/abetllacer/a7iii-mods-private/raw/refs/heads/main/downloads/A7IIIModsInstaller-Cinema-v0.8.4.apk)** *(source: [android-mod-installer](https://github.com/abetllacer/a7iii-mods-private/tree/1609d71f99ba04b081d733ab031871e57d545198/android))*
+
+This debug APK includes the latest Cinema stability pack. GitHub Actions build, simulated transfer safety tests and embedded-payload verification passed; the updated Android APK still requires physical camera testing. SHA-256: `686356f65e83755a5df61a930a5d0a87e5fde5a1d03e40198ae1687e29f9420a`.
 
 **Requirements:** Android 9+ phone with USB OTG support and a reliable USB-C / OTG data cable (not charge-only).
 
-1. **Install the APK:** Download from the Google Drive link above, tap the `.apk`, and allow *Install unknown apps* when prompted.
+1. **Install the APK:** Download the APK above, tap the `.apk`, and allow *Install unknown apps* when prompted. If Android rejects the update because the debug signing key differs, preserve any installer logs and complete a Full Cold Reset before uninstalling the old APK.
 2. **Prepare the camera:**
    - Confirm **ILCE-7M3 FW 4.04**, charged battery, and **remove both SD cards** (required for Android).
-   - Pull the battery for **10–15 s**, reinsert, and power ON.
+   - Perform the **Full Cold Reset (capacitor drain)** in Step 1 above before loading the new pack.
    - Set **Bluetooth Function = Off** (power-cycle if it was on) and **USB Connection = Mass Storage**.
 3. **Connect & install:**
    - Plug the camera into your phone via USB OTG, open **A7 III MODS**, and tap **Allow** on Android's USB permission prompt.
-   - Tap **Apply Mods** once and wait until the transfer finishes — do not unplug or tap again while transferring.
+   - Tap **Apply Cinema Mods** once and wait until the transfer finishes — do not unplug or tap again while transferring.
 4. **Verify & finish:**
    - Unplug USB (keep battery inserted) and check **MENU → tab 7 (MODS)**.
    - Optional receipt check: reconnect USB within 5 minutes while the app is open and grant USB permission for automatic read-only verification.
