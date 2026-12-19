@@ -2,14 +2,18 @@
 """Generate recipe_lab_data.h directly from voxivoid/recipe-lab-sony-pmca Recipes.java (1:1 port)."""
 import pathlib
 import re
+import sys
 
-RECIPES_JAVA = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/"
-    "scratch/recipe-lab-sony-pmca/src/com/voxivoid/recipelab/Recipes.java"
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import RECIPES_JAVA, require  # noqa: E402
+
+require(
+    RECIPES_JAVA,
+    "Set RECIPES_JAVA to recipe-lab-sony-pmca/src/com/voxivoid/recipelab/Recipes.java.",
 )
-OUT_H = pathlib.Path(
-    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/mods_menu_custom/src/recipe_lab/recipe_lab_data.h"
-)
+
+OUT_H = HERE / "recipe_lab_data.h"
 
 GROUPS = [
     ("SONY", "Sony"),

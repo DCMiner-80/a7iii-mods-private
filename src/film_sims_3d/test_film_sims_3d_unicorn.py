@@ -11,7 +11,7 @@ from unicorn.arm_const import (
 )
 
 MOD_PATH = pathlib.Path(os.environ.get("MOD_PATH",   # MOD_PATH=.../components/experimental/FilmSims3D.mod for the experimental build
-    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/mods_menu_custom/components/FilmSims3D.mod"))
+    pathlib.Path(__file__).resolve().parents[2] / "components" / "FilmSims3D.mod"))
 
 MOD_BASE  = 0x50000000
 STACK_TOP = 0x50400000
@@ -616,23 +616,31 @@ def main():
         mu.mem_write(st + 32, struct.pack("<I", 0))      # no keeper running
         call_thumb(MOD_BASE + on_off, 1)
 
-    # I1: foreign data anywhere in the window -> refused, nothing written, error shown on the banner
+    def log_text():
+        return b"".join(LOGW).decode()
+
+    # I1: foreign data anywhere in the window -> refused, nothing written, error shown on the banner.
+    # Two consecutive words that are 16 bits off the fill (0xA5A5A5A5 is real data, not LPDDR3 decay):
+    # the current rule (film_sims_3d.c fill_span_ok) allows ONE isolated word up to 20 bits, but a word
+    # > 15 bits directly after another > 15-bit word is refused.
     stock_tables()
     mu.mem_write(KIT, bytes(KIT_LEN))
-    mu.mem_write(KIT + 0x6124, struct.pack("<I", 0xA5A5A5A5))   # one word in the CODE half
+    mu.mem_write(KIT + 0x6124, struct.pack("<II", 0xA5A5A5A5, 0xA5A5A5A5))   # data in the CODE half
     before = bytes(mu.mem_read(KIT, KIT_LEN))
+    LOGW.clear()
     arm()
     assert u32(INSTALL_ERR) == 25, f"region busy must refuse with ERR 25, got {u32(INSTALL_ERR)}"
+    assert f"region_busy {KIT + 0x6128:08x}" in log_text(), log_text()
     assert bytes(mu.mem_read(KIT, KIT_LEN)) == before, "refused install must not write the window"
     assert not hooked() and all(bytes(mu.mem_read(a, len(b))) == b for a, b in STOCK_PA.items()), "vtables untouched"
     assert banner_px() > 0, "banner still drawn (shows NOT INSTALLED)"
 
     # P. A refused install only reads (every /dev/mem map PROT_READ) and logs no page map (survey removed)
-    def log_text():
-        return b"".join(LOGW).decode()
     stock_tables()
     mu.mem_write(KIT, bytes(KIT_LEN))
-    mu.mem_write(KIT, struct.pack("<I", 0x12345678))              # kit window busy -> refused
+    # Two adjacent data words (18 bits off the fill each) -> the current rule refuses (one isolated
+    # 18-bit word alone would be accepted as LPDDR3 decay, see F4).
+    mu.mem_write(KIT, struct.pack("<II", 0x12345678, 0x12345678))  # kit window busy -> refused
     mu.mem_write(st + 4, struct.pack("<I", 0))
     LOGW.clear(); MMAPS.clear()
     before = bytes(mu.mem_read(0x04800000, 0x100000))
@@ -665,99 +673,83 @@ def main():
     print("Install refused when magic is present but code differs: OK")
 
     # I5: the previous kit (pack 2207c9f6, no stock restore) after a power cycle -> upgraded in place
+    # prev_kit_2207c9f6.bin is a captured memory image, not source. It lives in build_liro/
+    # (gitignored), so a fresh clone does not have it. Skip I5/I6 with a printed reason.
     import pathlib
-    prev = (pathlib.Path(__file__).resolve().parent / "build_liro" / "prev_kit_2207c9f6.bin").read_bytes()
-    stock_tables()
-    mu.mem_write(0x04864000, bytes(0x4000))
-    mu.mem_write(0x04864000, prev)
-    LOGW.clear()
-    arm()
-    assert u32(INSTALL_ERR) == 0 and hooked(), f"previous kit must be upgraded (err {u32(INSTALL_ERR)})"
-    assert "kit_upgrade" in b"".join(LOGW).decode()
-    # I6: vtables still pointing at a kit whose code is not this one -> not treated as installed
-    code0 = bytes(mu.mem_read(0x04864000 + 0x400, 4))
-    mu.mem_write(0x04864000 + 0x400, bytes(b ^ 0xFF for b in code0))
-    arm()
-    assert u32(INSTALL_ERR) == 26, f"hooked but foreign code -> ERR 26 (got {u32(INSTALL_ERR)})"
-    mu.mem_write(0x04864000 + 0x400, code0)
-    stock_tables()
-    print("Previous kit upgraded after a power cycle; hooked-but-different code refused: OK")
+    prev_path = pathlib.Path(__file__).resolve().parent / "build_liro" / "prev_kit_2207c9f6.bin"
+    if not prev_path.is_file():
+        print(f"SKIP I5/I6: capture {prev_path.name} is absent (gitignored build capture, see docs/DEVELOPMENT.md)")
+    else:
+        prev = prev_path.read_bytes()
+        stock_tables()
+        mu.mem_write(0x04864000, bytes(0x4000))
+        mu.mem_write(0x04864000, prev)
+        LOGW.clear()
+        arm()
+        assert u32(INSTALL_ERR) == 0 and hooked(), f"previous kit must be upgraded (err {u32(INSTALL_ERR)})"
+        assert "kit_upgrade" in b"".join(LOGW).decode()
+        # I6: vtables still pointing at a kit whose code is not this one -> not treated as installed
+        code0 = bytes(mu.mem_read(0x04864000 + 0x400, 4))
+        mu.mem_write(0x04864000 + 0x400, bytes(b ^ 0xFF for b in code0))
+        arm()
+        assert u32(INSTALL_ERR) == 26, f"hooked but foreign code -> ERR 26 (got {u32(INSTALL_ERR)})"
+        mu.mem_write(0x04864000 + 0x400, code0)
+        stock_tables()
+        print("Previous kit upgraded after a power cycle; hooked-but-different code refused: OK")
 
-    # W. Kit watchdog thread (stability pack): spawned once the kit is hooked; every second it re-checks the kit
-    #    through its own read-only map and unhooks (stock vtables + EC dir) at the first change; with FS3D off it
-    #    unhooks once the stock colour is fully restored.
-    WATCH_ENTRY = kev["clone"][0][2]
+    # W. No kit watchdog thread (design change 2026-12-18, commit 9bf27cf: "zero background threads").
+    #    The old raw TLS-less clone() watch thread is gone: the shipped build does NOT police the kit at
+    #    run time, a clean OFF only sets mode = BYPASS (the LIRO hook restores stock on the next RTOS
+    #    frame) and the hook stays installed; the 32 KiB kit is not wiped on OFF (a battery pull wipes
+    #    RAM). The quiet check (kit_check from 3, ERR 28) is still the one guard left on a re-hook.
     W_FLAG, IS_ON, STOCK_VALID = st + 68, st + 60, st + 84
-    SHM_STOCK_SAVE, SHM_EC_REDIR, SHM_MODE = KIT + 6748, KIT + 380, KIT + 8
+    SHM_MODE = KIT + 8
 
     def tables_stock():
         return all(bytes(mu.mem_read(a, len(b))) == b for a, b in STOCK_PA.items())
 
-    def run_watch(max_sleeps):
-        mu.mem_write(W_FLAG, struct.pack("<I", 1))
-        kev["sleep"] = 0
-        def on_sleep():
-            if kev["sleep"] > max_sleeps:
-                mu.emu_stop()
-        kev["on_sleep"] = on_sleep
-        call_thumb(WATCH_ENTRY)
-        kev["on_sleep"] = None
-        return u32(W_FLAG) == 0          # True = the thread finished by itself
-
     stock_tables()
     mu.mem_write(KIT, bytes(KIT_LEN))
+    clones_before = len(kev["clone"])
     arm()
     assert u32(INSTALL_ERR) == 0 and hooked()
-    # W1: kit intact, FS3D on -> keeps watching, stays hooked
-    LOGW.clear()
-    assert not run_watch(3) and hooked() and "kit_trip" not in log_text(), "intact kit: no trip"
-    # W2: something writes into the code tail -> unhook: exact stock vtables and EC dir, ERR 27
+    # W1: ON spawns only the banner keeper (checked in section K), no kit watchdog thread
+    assert len(kev["clone"]) == clones_before + 1, f"ON must spawn only the banner keeper, got {len(kev['clone']) - clones_before} clone(s)"
+    # W2: a write into the hook code tail is no longer policed: no thread, no ERR 27, hook stays
     mu.mem_write(0x04867000, struct.pack("<I", 0x12345678))
     LOGW.clear()
-    assert run_watch(5), "trip ends the watch"
-    assert not hooked() and tables_stock(), "stock vtables + EC dir written back"
-    assert u32(INSTALL_ERR) == 27 and "kit_trip 00000003" in log_text() and "kit_trip_pa 04867000" in log_text(), log_text()
-    # W3: while tripped, a key press does not re-hook
-    mu.mem_write(st + 4, struct.pack("<I", 1))
-    key(0x15010092)
-    assert not hooked() and u32(INSTALL_ERR) == 27, "tripped: no re-hook on a key"
-    # W4: next ON: the quiet check refuses while the foreign word is there (ERR 28), re-hooks once it is gone
-    window = bytes(mu.mem_read(KIT, KIT_LEN))
-    arm()
-    assert not hooked() and u32(INSTALL_ERR) == 28 and bytes(mu.mem_read(KIT, KIT_LEN)) == window, "not quiet: nothing written"
-    for a, w in ((0x04858000, 0x11111111), (KIT + 0x3ff0, 0x22222222)):     # lower guard / SHM tail
-        mu.mem_write(0x04867000, b"\0" * 4); mu.mem_write(a, struct.pack("<I", w))
-        arm()
-        assert not hooked() and u32(INSTALL_ERR) == 28, f"foreign word at {a:#x} refuses re-hook"
-        mu.mem_write(a, b"\0" * 4)
-    arm()
-    assert hooked() and u32(INSTALL_ERR) == 0, "quiet again: re-hooked"
-    print("Kit watchdog: intact = keeps watching; changed code tail = unhook to exact stock (ERR 27); "
-          "re-hook only when quiet (ERR 28): OK")
-    # W5: FS3D OFF: unhook only after every saved coord is restored
-    mu.mem_write(SHM_STOCK_SAVE, struct.pack("<I", 0x643ac9e4) + bytes([1, 1]))     # valid, dirty
+    assert hooked() and u32(INSTALL_ERR) == 0 and "kit_trip" not in log_text(), "no watchdog: a kit write changes nothing by itself"
+    mu.mem_write(0x04867000, b"\0" * 4)
+    # W3: a clean OFF sets mode = BYPASS and keeps the hook + kit installed; nothing is wiped here
+    #     (only the mode word and the stock-coord bookkeeping change; a battery pull wipes RAM)
     call_thumb(MOD_BASE + off_off, 0)
     assert u32(IS_ON) == 0 and u32(SHM_MODE) == 0, "OFF = BYPASS"
-    LOGW.clear()
-    assert not run_watch(3) and hooked(), "a dirty coord keeps the hook (it restores stock)"
-    mu.mem_write(SHM_STOCK_SAVE + 5, b"\0")                                       # hook restored it
-    assert run_watch(3) and not hooked() and tables_stock() and "unhooked 00000000" in log_text(), log_text()
-    assert bytes(mu.mem_read(KIT, KIT_LEN)) == bytes(KIT_LEN), "clean OFF unhook must zero the 32 KiB kit RAM"
+    assert hooked() and u32(KIT) == 0x5A50434C, "OFF keeps the hook installed and the kit header (no wipe)"
+    assert any(b != 0 for b in mu.mem_read(KIT + 0x1000, 0x1000)), "the CODE half still holds the kit"
+    # W4: ON again re-uses the installed kit with no re-install and only the keeper thread
+    clones_before = len(kev["clone"])
     arm()
-    assert hooked() and u32(INSTALL_ERR) == 0, "ON after the OFF unhook+wipe installs cleanly"
-    print("FS3D OFF: unhooked + 32 KiB RAM wiped once stock colour restored, re-installed on ON: OK")
-    # W6: kit hooked by an earlier load (no stock copy in this load): rebuilt from the SHM originals, exact stock
-    mu.mem_write(STOCK_VALID, struct.pack("<I", 0))
-    mu.mem_write(st + 128, bytes(4 * (8 + 24 + 72)))
-    arm()
-    assert hooked() and u32(STOCK_VALID) == 1, "stock tables rebuilt from the SHM"
-    mu.mem_write(KIT, struct.pack("<I", 0))                                          # SHM magic gone
-    LOGW.clear()
-    assert run_watch(3) and not hooked() and tables_stock() and "kit_trip 00000001" in log_text(), log_text()
-    mu.mem_write(KIT, bytes(KIT_LEN))
+    assert u32(INSTALL_ERR) == 0 and hooked() and len(kev["clone"]) == clones_before + 1
+    print("No kit watchdog thread: ON spawns none, a code-tail write is not policed, OFF keeps the hook "
+          "(mode BYPASS, no 32 KiB wipe), ON re-uses the kit: OK")
+    # W5: warm-boot re-hook quiet check (ERR 28): with our magic and stock vtables, two adjacent data
+    #     words in the code tail refuse the re-hook and nothing is written; quiet again -> re-hooked
     stock_tables()
-    mu.mem_write(st + 44, struct.pack("<I", 0))
-    print("Hooked by an earlier load: stock rebuilt from SHM originals, trip restores exact stock: OK")
+    mu.mem_write(0x04867000, struct.pack("<II", 0x12345678, 0x12345678))
+    window = bytes(mu.mem_read(KIT, KIT_LEN))
+    LOGW.clear()
+    arm()
+    assert not hooked() and u32(INSTALL_ERR) == 28 and bytes(mu.mem_read(KIT, KIT_LEN)) == window, "not quiet: nothing written"
+    assert "not_quiet 00000003" in log_text() and "not_quiet_pa 04867004" in log_text(), log_text()
+    mu.mem_write(0x04867000, b"\0" * 8)
+    arm()
+    assert hooked() and u32(INSTALL_ERR) == 0, "quiet again: re-hooked"
+    print("Quiet check on a warm-boot re-hook (ERR 28, nothing written; quiet again -> re-hooked): OK")
+    # Leave a clean slate for section F: stock vtables, no magic, zeroed window
+    stock_tables()
+    mu.mem_write(KIT, bytes(KIT_LEN))
+    mu.mem_write(0x04867000, b"\0" * 8)
+    assert not hooked()
 
     # F. Real-camera RAM: unused RTOS memory holds the boot fill 0xAAAAAAAA (camera page maps, HANDOFF 4.13).
     # 256 words sampled on the camera (camera_logs/20261207_231409): fill 0xAAAAAAAA with 0-4 bits decayed.
@@ -836,19 +828,38 @@ def main():
     assert u32(INSTALL_ERR) == 0 and hooked(), "data outside the guards is not our business"
     print("Guard margins: data inside refuses (ERR 25, nothing written), data outside does not: OK")
 
-    # F4: two-tier decay limit: isolated <= 13 bits (incl. user's 11-bit 0xacee4acc) is fill; 14 bits refuses;
-    #     2 consecutive >10-bit words refuse; 64-word chunk averaging >6 bits/word refuses.
-    for bits, want in ((10, 0), (11, 0), (13, 0), (15, 0), (16, 25)):
+    # F4: two-tier decay limit, as implemented in film_sims_3d.c fill_span_ok():
+    #       - a word is fill when it is 0 or within FILL_HARD_BITS (20) of 0xAAAAAAAA;
+    #       - a word > FILL_SOFT_BITS (15) is refused only when the PREVIOUS word was also > 15 bits;
+    #       - a 64-word (256 B) chunk averaging > 9 bits/word is refused.
+    #     Isolated LPDDR3 warm/cold decay (up to 20 bits) passes; neighbouring or dense data does not.
+    for bits in (10, 11, 13, 15, 16, 18, 20):
         stock_tables()
         fill_span()
         mu.mem_write(G_HI - 0x100, struct.pack("<I", 0xAAAAAAAA ^ ((1 << bits) - 1)))
         LOGW.clear()
         arm()
-        assert u32(INSTALL_ERR) == want, f"{bits} bits from fill -> ERR {u32(INSTALL_ERR)}, want {want}"
-    assert f"region_busy {G_HI - 0x100:08x}" in b"".join(LOGW).decode()
-    # Two consecutive 11-bit words -> refused (ERR 25)
-    # F4b: single-word <= 15 bits (incl. real camera consecutive 13-bit words 0xb1abc8f7/0xfaefd82d) passes;
-    #      16-bit word or dense chunk (> 9 bits/word avg) refuses with ERR 25.
+        assert u32(INSTALL_ERR) == 0 and hooked(), f"isolated {bits}-bit word must count as fill (err {u32(INSTALL_ERR)})"
+    # One word more than 20 bits off the fill -> refused (ERR 25), first blocking word logged
+    stock_tables()
+    fill_span()
+    mu.mem_write(G_HI - 0x100, struct.pack("<I", 0xAAAAAAAA ^ ((1 << 21) - 1)))
+    LOGW.clear()
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "one word > 20 bits off the fill must refuse"
+    assert f"region_busy {G_HI - 0x100:08x}" in log_text(), log_text()
+    # F4b: two consecutive > 15-bit words are data -> refused, nothing written.
+    # (region_busy is logged once per ON only, so the first blocking word is proven by the 21-bit case above.)
+    stock_tables()
+    fill_span()
+    w16 = struct.pack("<I", 0xAAAAAAAA ^ 0xffff)  # 16 bits off
+    mu.mem_write(G_HI - 0x100, w16 + w16)
+    before = bytes(mu.mem_read(G_HI - 0x104, 12))
+    LOGW.clear()
+    arm()
+    assert u32(INSTALL_ERR) == 25 and not hooked(), "two consecutive 16-bit words must refuse"
+    assert bytes(mu.mem_read(G_HI - 0x104, 12)) == before, "refused install writes nothing"
+    # Isolated real-camera decay words still pass: 11-bit 0xacee4acc and two consecutive 13-bit words
     stock_tables()
     fill_span()
     w11 = struct.pack("<I", 0xacee4acc)  # real user camera 11-bit decayed word at 0x048501f0
@@ -860,12 +871,6 @@ def main():
     mu.mem_write(G_LO + 0x228, struct.pack("<II", 0xb1abc8f7, 0xfaefd82d))  # real warm A7 III 2x 13-bit words
     arm()
     assert u32(INSTALL_ERR) == 0 and hooked(), "real camera 2x 13-bit decay words must pass"
-    stock_tables()
-    fill_span()
-    w16 = struct.pack("<I", 0xAAAAAAAA ^ 0xffff)  # 16 bits off -> refused
-    mu.mem_write(G_LO + 0x1f0, w16)
-    arm()
-    assert u32(INSTALL_ERR) == 25 and not hooked(), "16-bit word must refuse"
     # 64-word chunk averaging 7 bits/word (covers real A7 III cold-boot DRAM decay e.g. 6.47 bits/word) -> passes
     stock_tables()
     fill_span()
@@ -889,7 +894,8 @@ def main():
     arm()
     assert u32(INSTALL_ERR) == 0 and hooked(), "camera 7-bit decayed word must not refuse"
     stock_tables()
-    print("Two-tier decay limit: isolated <= 13 bits (incl. 0xacee4acc) ok; 14 bits / 2x11-bit / dense chunk refuse: OK")
+    print("Two-tier decay limit: isolated <= 20 bits ok (incl. 0xacee4acc), one > 20-bit word / 2 consecutive "
+          "> 15-bit words / dense chunk (> 9 bits/word avg) refuse: OK")
 
     # G. GPU postRender movie-mode banner (zero blink, zero /dev/mem writes, chained with existing callback)
     mu.mem_write(0x068a1426, bytes.fromhex("90f83132b0b5054600af9bb1d0f82c32"))
@@ -907,8 +913,17 @@ def main():
     mu.mem_write(KIT, bytes(KIT_LEN))
     arm()
     assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == bytes(OSD_SIZE), "movie GPU mode must NOT write /dev/mem"
+    # PRH1 shared hub (src/cinema_common/cinema_pr_hub.h): [ge+0x22c] holds hub_page + 0x40 | 1, and
+    # this mod publishes its callback in slots[PR_HUB_SLOT_FS3D]. The mod's own code is never the target
+    # of [ge+0x22c], so a reload can never leave a blx-0 or a cycle behind.
     cb_reg = struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0]
-    assert MOD_BASE <= (cb_reg & ~1) < MOD_BASE + csz and mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1
+    hub = cb_reg & ~0xfff
+    assert (cb_reg & 1) and (cb_reg & 0xfff) == 0x41, f"[ge+0x22c] must point at the PRH1 dispatcher, got {cb_reg:#x}"
+    assert u32(hub) == 0x31485250, f"hub magic must be PRH1, got {u32(hub):#x}"
+    assert u32(hub + 4) == (prev_cb | 1), "the hub must remember the previous postRender callback"
+    fs3d_cb = u32(hub + 16)                 # slots[PR_HUB_SLOT_FS3D = 2]
+    assert MOD_BASE <= (fs3d_cb & ~1) < MOD_BASE + csz, f"FS3D slot must hold this mod's callback, got {fs3d_cb:#x}"
+    assert mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1
     gpu_events.clear(); prev_hits.clear()
     call_thumb(cb_reg)
     assert len(prev_hits) == 1, "must chain to previous postRender callback"
@@ -918,7 +933,8 @@ def main():
     assert rects[1] == ("rect", (0x22, 0xcc, 0xff, 0xcc), (30, 38, 580, 1))
     assert len(rects) > 50, f"expected banner bg + border + 2x text spans, got {len(rects)}"
     call_thumb(MOD_BASE + off_off, 0)
-    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == cb_reg, "OFF keeps callback linked (no blx 0 race)"
+    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == cb_reg, "OFF keeps the hub linked (no blx 0 race)"
+    assert u32(hub + 16) == 0, "OFF clears the FS3D slot"
     gpu_events.clear(); prev_hits.clear()
     call_thumb(cb_reg)
     assert len(prev_hits) == 1 and gpu_events == [], "OFF pass-through forwards to prev_cb and draws nothing"

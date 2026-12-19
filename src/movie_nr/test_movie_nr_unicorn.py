@@ -3,6 +3,7 @@
 against real ILCE-7M3 4.04 av-cam.bin + live Movie NR dump (MOV_NR_LIVE_20261210T083204Z_dump).
 """
 import pathlib
+import sys
 import struct
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR
 from unicorn.arm_const import (
@@ -13,11 +14,10 @@ from unicorn.arm_const import (
 
 HERE = pathlib.Path(__file__).resolve().parent
 CUSTOM_ROOT = HERE.parents[1]
-AVCAM_PATH = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_inputs/av-cam.bin")
-LIVE_DUMP = pathlib.Path(
-    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/experiments/a7iii-sensor-timing-tested/"
-    "windows/camera_private/MOV_NR_LIVE_20261210T083204Z_dump/m3og_result.txt"
-)
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import AVCAM_BIN as AVCAM_PATH, MOV_NR_LIVE_DIR  # noqa: E402
+
+LIVE_DUMP = MOV_NR_LIVE_DIR / "m3og_result.txt"
 
 AVCAM_PHYS = 0x035C6000
 PHYS_DELTA = 0x60000000

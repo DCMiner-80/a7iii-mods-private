@@ -13,13 +13,10 @@ CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 OUT_MOD = CUSTOM_ROOT / "components" / "FilmSims3D.mod"
 
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-ZVP_BUILTINS = pathlib.Path("/Users/lovewaveph/.gemini/antigravity/scratch/ZVE10-Plugin/include/zvp_zplook_builtins.h")
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import (  # noqa: E402
+    BIONZ_ROOT, MOD_LD, REF_LAYOUT, RE_PYTHON, ZVP_BUILTINS, require,
 )
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
-REF_LAYOUT = BIONZ_ROOT / "tools/native_camera/mlv2/reference_layout_ilce7m3.txt"
 
 HOOK_ADDR = "0x06b23f9c"   # push+0x14: chains behind RecipeLab's push+0 hook
 HOOK_ORIG = "0128804601d0032836d12046"
@@ -49,6 +46,7 @@ def extract_default_blob_header():
     out_h = HERE / "zvp_zplook_default_only.h"
     if out_h.exists():
         return
+    require(ZVP_BUILTINS, "Set ZVP_BUILTINS to ZVE10-Plugin/include/zvp_zplook_builtins.h.")
     src = ZVP_BUILTINS.read_text(encoding="utf-8")
     m = re.search(r"static const uint8_t g_zvp_zplook_default_blob\[(\d+)\]\s*=\s*\{([^}]+)\};", src)
     assert m, "Could not find g_zvp_zplook_default_blob in zvp_zplook_builtins.h"
@@ -67,6 +65,7 @@ def extract_default_blob_header():
     print(f"Extracted {out_h.name} ({sz} B)")
 
 def main():
+    require(MOD_LD, "Set BIONZ_ROOT to a bionz-x-research checkout (see docs/DEVELOPMENT.md).")
     extract_default_blob_header()
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)

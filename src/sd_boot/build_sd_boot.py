@@ -18,7 +18,8 @@ from elftools.elf.elffile import ELFFile
 HERE = pathlib.Path(__file__).resolve().parent
 PACK_ROOT = HERE.parents[1]
 OUT = HERE / "build"
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
+sys.path.insert(0, str(PACK_ROOT / "tools"))
+from buildenv import RE_PYTHON  # noqa: E402
 
 
 def run(cmd):

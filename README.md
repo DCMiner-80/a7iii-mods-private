@@ -28,8 +28,10 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ## Packs & Included Mods
 
-- **Cinema Update — Stable (`experimental/cinema_update/`):** `MLV2.TAR` `c9dd80f0…` + `libJit.so` `34e2c16b…` *(recommended — Pro 422 Advanced, Cinema HUD, **Face Track 120p**, Film Sims 3D, Recipe Lab, shared reload-safe `PRH1` GPU hub, zero-blink Photo & Movie overlays, zero background threads, and `ERR 25` fix)*
-- **Previous stable pack (repo root):** `MLV2.TAR` `128439d9…` + `libJit.so` `9275ed72…`
+**[docs/STATUS.md](docs/STATUS.md) is the one place that lists the current pack, every hash and every open item.** This page does not pin hashes: `build_custom_pack.py` and `tools/cinema/build_experimental_pack.py` write them.
+
+- **Cinema Update — Stable (`experimental/cinema_update/`):** *(recommended — Pro 422 Advanced, Cinema HUD, **Face Track 120p**, Film Sims 3D, Recipe Lab, shared reload-safe `PRH1` GPU hub, zero-blink Photo & Movie overlays, zero background threads, and `ERR 25` fix)*
+- **Previous stable pack (repo root):** Pro 422 Bitrate, earlier Recipe Lab build.
 
 | Mod | What it does | Status |
 |---|---|---|
@@ -73,7 +75,7 @@ Experimental, RAM-only Mod Loader v2 (`MLV2`) pack for the **Sony A7 III (`ILCE-
 
 ### 2. macOS
 ```bash
-git clone https://github.com/abetllacer/a7iii-mods-private.git
+git clone https://github.com/DCMiner-80/a7iii-mods-private.git
 cd a7iii-mods-private
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
@@ -126,6 +128,21 @@ python3 -m venv .venv
 - **If Film Sims 3D shows `ERR 25`:** a quick battery pull can leave DRAM alive on the internal capacitor — run the **Full Cold Reset** above and reload.
 - If an install fails, do not blindly retry — run `fetch_camera_logs.py` to save logs, perform a Full Cold Reset, and check drivers/USB cable.
 
+## Build, Test & Development
+
+The release packs are built from `src/`. `tools/buildenv.py` resolves every external path, so the build runs on any machine once the inputs are set:
+
+```bash
+make env     # show the resolved toolchain and firmware paths
+make build   # rebuild every .mod
+make test    # run the Unicorn/QEMU tests with pytest
+make pack    # repack MLV2.TAR + libJit.so from components/
+```
+
+- Flags, third-party checkouts and firmware dumps: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+- Current pack, known test failures and open items: [docs/STATUS.md](docs/STATUS.md).
+- CI runs `pytest` on every push and pull request (`.github/workflows/ci.yml`).
+
 ## Credits & Licensing
 
 | Component | Credits |
@@ -136,4 +153,4 @@ python3 -m venv .venv
 | **Sony USB Transport** | **[ma1co](https://github.com/ma1co)** & [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) contributors (MIT) |
 | **Pro 422 Advanced, Cinema HUD, Face Track 120p, 6K 24p/30p, Remove NTSC/PAL Banner, Zero-Blink GPU `postRender` & A7 III Integration** | **[Abet Llacer (abetllacer)](https://github.com/abetllacer)** & community contributors |
 
-Upstream GPL-3.0 and MIT licences remain in effect; see [`LICENSES/`](LICENSES/) (and [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/)).
+The combined work is distributed under **GPL-3.0** (the strictest of its parts); its text is in [`LICENSES/GPL-3.0.txt`](LICENSES/GPL-3.0.txt). Upstream GPL-3.0 and MIT licences remain in effect; see [`LICENSES/`](LICENSES/) (and the copy in [`share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/`](share/A7III-FW404-RecipeLab-FilmSims3D-RAM-Pack/LICENSES/)).

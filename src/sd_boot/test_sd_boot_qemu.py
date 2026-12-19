@@ -16,9 +16,9 @@ import subprocess
 import sys
 import time
 
-EMU = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator")
-BIONZ = pathlib.Path("/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research")
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import BIONZ_ROOT as BIONZ, EMULATOR_DIR as EMU  # noqa: E402
 BUILD = HERE / "build"
 SD_IMG = EMU / "a7m3_sd_boot_test.img"
 RUN = EMU / "run_sdboot"

@@ -7,7 +7,8 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT_DIR = HERE / "build_liro"
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import RE_PYTHON  # noqa: E402
 ZVP_HOOK_C = HERE / "zvp_color_hook.c"  # local copy (stock restore, 2026-12-08); upstream: ZVE10-Plugin/liro
 
 def run(cmd):

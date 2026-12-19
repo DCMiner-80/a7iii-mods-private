@@ -1,0 +1,8 @@
+# Development and test dependencies (pytest wrapper + Unicorn tests).
+# The USB loader itself needs runtime deps only: see requirements.txt.
+pytest>=8.0,<9
+unicorn>=2.0
+capstone>=5.0
+pyelftools>=0.30
+# Compiler and linker for the .mod files (zig cc / ld.lld).
+ziglang>=0.13

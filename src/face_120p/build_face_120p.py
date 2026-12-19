@@ -12,11 +12,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 EXP_DIR = CUSTOM_ROOT / "components" / "experimental"
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
-)
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
+
+sys.path.insert(0, str(CUSTOM_ROOT / "tools"))
+from buildenv import RE_PYTHON, BIONZ_ROOT, MOD_LD, require  # noqa: E402
 BAD_RELOCS = {2, 24, 25, 26, 27, 21, 22, 38}
 BSS = 64
 
@@ -42,8 +40,9 @@ def check_relocs(obj):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--install", action="store_true")
+    ap.add_argument("--no-install", action="store_true", help="build only; do not copy to components/experimental/")
     a = ap.parse_args()
+    require(MOD_LD, "set BIONZ_ROOT to a bionz-x-research checkout (it holds tools/native_camera/mlv2/mod_v2.ld)")
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)
     OUT_DIR.mkdir(parents=True)
@@ -64,7 +63,7 @@ def main():
         "--out", str(mod_out),
     ], cwd=BIONZ_ROOT))
     print(json.dumps({k: meta[k] for k in ("name", "size", "sha256", "hooks")}, indent=2))
-    if a.install:
+    if not a.no_install:
         EXP_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copy2(mod_out, EXP_DIR / "Face120p.mod")
         print("installed", EXP_DIR / "Face120p.mod")

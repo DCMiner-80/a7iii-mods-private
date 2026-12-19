@@ -12,12 +12,8 @@ CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 OUT_MOD = CUSTOM_ROOT / "components" / "RecipeLab.mod"
 
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
-)
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
-REF_LAYOUT = BIONZ_ROOT / "tools/native_camera/mlv2/reference_layout_ilce7m3.txt"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import BIONZ_ROOT, MOD_LD, REF_LAYOUT, RE_PYTHON, require  # noqa: E402
 
 HOOK_ADDR = "0x06b23f88"
 HOOK_ORIG = "2de9f04184b0044602af0846"
@@ -45,6 +41,7 @@ def check_relocs(obj_path: pathlib.Path):
     print(f"  Relocs OK: {obj_path.name}")
 
 def main():
+    require(MOD_LD, "Set BIONZ_ROOT to a bionz-x-research checkout (see docs/DEVELOPMENT.md).")
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)
     OUT_DIR.mkdir(parents=True)

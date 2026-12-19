@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "needs_firmware: needs ILCE-7M3 4.04 firmware dumps (set A7M3_FIRMWARE_DIR)",
+  "needs_emulator: needs the sony-a7m3 QEMU emulator build (set A7M3_EMULATOR_DIR)",
+]

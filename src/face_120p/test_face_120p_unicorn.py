@@ -2,6 +2,7 @@
 """Unicorn tests for Face120p.mod against real FW 4.04 libObj.so + libSysDef.so bytes."""
 import pathlib
 import struct
+import sys
 import unittest
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR
 from unicorn.arm_const import (
@@ -10,9 +11,13 @@ from unicorn.arm_const import (
 
 HERE = pathlib.Path(__file__).resolve().parent
 MOD = HERE / "build" / "Face120p.mod"
-LIBOBJ = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_extracted_404/usr/lib/libObj.so")
-LIBSYS = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_extracted_404/usr/lib/libSysDef.so")
-AVCAM = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_inputs/av-cam.bin")
+
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import AVCAM_BIN as AVCAM, LIBOBJ_SO as LIBOBJ, LIBSYS_SO as LIBSYS  # noqa: E402
+
+for _p in (MOD, LIBOBJ, LIBSYS, AVCAM):
+    if not _p.exists():
+        raise SystemExit(f"missing input: {_p}\nHint: run build_face_120p.py and set A7M3_FIRMWARE_DIR (see docs/DEVELOPMENT.md)")
 
 MOD_BASE, STACK_TOP, LR_SENT = 0x50000000, 0x50200000, 0x501ff000
 OBJ_BASE, SYS_BASE = 0x10000000, 0x20000000

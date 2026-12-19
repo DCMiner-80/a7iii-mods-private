@@ -13,11 +13,8 @@ CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 OUT_MOD = CUSTOM_ROOT / "components" / "Sixk2430.mod"
 
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
-)
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import BIONZ_ROOT, MOD_LD, RE_PYTHON, require  # noqa: E402
 
 BAD_RELOCS = {2, 24, 25, 26, 27, 21, 22, 38}  # ABS32, GOTOFF32, GOTPC, GOT32, PLT32, GLOB_DAT, JUMP_SLOT, TARGET1
 
@@ -45,6 +42,7 @@ def check_relocs(obj_path: pathlib.Path):
 
 
 def main():
+    require(MOD_LD, "Set BIONZ_ROOT to a bionz-x-research checkout (see docs/DEVELOPMENT.md).")
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-install", action="store_true")
     args = ap.parse_args()

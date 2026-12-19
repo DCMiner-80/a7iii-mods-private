@@ -12,8 +12,8 @@ from unicorn.arm_const import (
 
 HERE = pathlib.Path(__file__).resolve().parent
 MOD_PATH = HERE.parents[1] / "components" / "Sixk2430.mod"
-AVCAM_PATH = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/emulator/a7m3_inputs/av-cam.bin")
-DUMP_DIR = pathlib.Path("/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/experiments/a7iii-sensor-timing-tested/windows/camera_private/CAMCORE_DUMP_20261209T025816Z_dump")
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import AVCAM_BIN as AVCAM_PATH, CAMCORE_DUMP_DIR as DUMP_DIR  # noqa: E402
 
 PHYS_DELTA = 0x60000000
 AVCAM_PHYS = 0x035C6000

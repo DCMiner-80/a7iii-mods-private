@@ -16,12 +16,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 EXP_DIR = CUSTOM_ROOT / "components" / "experimental"
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
-)
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
-REF_LAYOUT = BIONZ_ROOT / "tools/native_camera/mlv2/reference_layout_ilce7m3.txt"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import BIONZ_ROOT, MOD_LD, REF_LAYOUT, RE_PYTHON, require  # noqa: E402
 BAD_RELOCS = {2, 24, 25, 26, 27, 21, 22, 38}
 BSS = 16 + 256   # 8 option bytes (+pad) then struct hud_state
 
@@ -67,6 +63,7 @@ def symbols(elf_path):
 
 
 def main():
+    require(MOD_LD, "Set BIONZ_ROOT to a bionz-x-research checkout (see docs/DEVELOPMENT.md).")
     ap = argparse.ArgumentParser()
     ap.add_argument("--install", action="store_true", help="copy to components/experimental/")
     a = ap.parse_args()

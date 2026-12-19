@@ -15,7 +15,8 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_AR
 HERE = pathlib.Path(__file__).resolve().parent
 MOD = HERE / "build" / "NoTvNag.mod"
 LIB_SHA = "f561a1e5fa0d10d55727dd4a10ced97c9613b698a40b489ff9317634485e5129"
-DEFAULT_LIB = pathlib.Path.home() / ".gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/rootfs/viewUnified2.so"
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import VIEWUNIFIED2_SO as DEFAULT_LIB  # noqa: E402
 BASE = 0x155E6000  # reference layout base of viewUnified2.so text in im.elf
 OFFS = (0x283910, 0x2862D4)
 CODE_BASE, STACK_BASE, RET = 0x10000000, 0x20000000, 0x30000000

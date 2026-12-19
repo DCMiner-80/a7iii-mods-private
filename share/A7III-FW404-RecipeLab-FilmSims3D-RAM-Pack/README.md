@@ -86,3 +86,16 @@ You still run this **at your own risk**. It's unofficial software, not affiliate
 
 - Menu Touch Full can't select rows inside the MODS tab yet. Use the buttons there.
 - Tested only on my own A7 III (FW 4.04). Feedback and logs are welcome.
+
+---
+
+## Where the source code is
+
+This folder is a release pack: binaries, manifests, licences and this README.
+The source code is not copied here, so it cannot go stale. Use the repository
+root:
+
+- `src/` — the mod sources and their build scripts
+- `pmca/` — the USB transport
+- `run_a7m3_ram_test.py` — the loader
+- `docs/DEVELOPMENT.md` — how to rebuild and test

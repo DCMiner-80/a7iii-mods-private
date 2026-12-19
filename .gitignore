@@ -1,8 +1,10 @@
 # local-only
 .venv/
+.venv-test/
 __pycache__/
 *.pyc
 .DS_Store
+.pytest_cache/
 backup_*/
 camera_clips/
 camera_logs/
@@ -16,6 +18,10 @@ HANDOFF.md.pre_*
 src/*/build/
 src/*/build_liro/
 share/*.zip
+# external inputs, not part of this repo (see docs/DEVELOPMENT.md)
+third_party/
+firmware/
+emulator/
 # never commit
 *.MP4
 *.mp4

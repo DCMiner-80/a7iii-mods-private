@@ -2,6 +2,7 @@
 """Unicorn ARMv7 Thumb-2 end-to-end verification of RecipeLab.mod (A7 III FW 4.04)."""
 import os
 import pathlib
+import sys
 import struct
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE
 from unicorn.arm_const import (
@@ -10,7 +11,7 @@ from unicorn.arm_const import (
 )
 
 MOD_PATH = pathlib.Path(os.environ.get("MOD_PATH",   # MOD_PATH=.../components/experimental/RecipeLab.mod for the experimental build
-    "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/mods_menu_custom/components/RecipeLab.mod"))
+    pathlib.Path(__file__).resolve().parents[2] / "components" / "RecipeLab.mod"))
 
 MOD_BASE   = 0x50000000
 STACK_TOP  = 0x50400000
@@ -243,6 +244,12 @@ def main():
     fs_maps = []
     OSD_EXTRA = []            # OSD VAs it mapped instead
 
+    # PRH1 shared GPU hub page (src/cinema_common/cinema_pr_hub.h): the mod mmaps one 4 KiB RWX page
+    # (mmap2 len 0x1000, PROT 7, MAP_PRIVATE|MAP_ANONYMOUS 0x22, fd -1) and keeps it for the session.
+    HUB_VA = 0x53200000
+    mu.mem_map(HUB_VA, 0x1000)
+    hub_maps = []
+
     def keeper_svc(uc):
         nr = uc.reg_read(UC_ARM_REG_R7)
         if nr == 144:  # msync: 0 if the whole range is a live OSD map, else -ENOMEM
@@ -256,6 +263,11 @@ def main():
             uc.reg_write(UC_ARM_REG_R0, 4242)
             return True
         if nr == 192 and uc.reg_read(UC_ARM_REG_R4) == 0xFFFFFFFF:
+            ln, prot, fl = (uc.reg_read(r) for r in (UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+            if (ln, prot, fl) == (0x1000, 7, 0x22):      # anonymous 4 KiB RWX page = PRH1 hub page
+                hub_maps.append((ln, prot, fl))
+                uc.reg_write(UC_ARM_REG_R0, HUB_VA)
+                return True
             uc.reg_write(UC_ARM_REG_R0, KSTACK)
             return True
         if nr == 192:
@@ -615,7 +627,21 @@ def main():
     call_thumb(MOD_BASE + on_off, 1)
     assert bytes(mu.mem_read(MOVIE_VA, OSD_SIZE)) == b"\x00" * OSD_SIZE, "movie GPU mode must NOT write /dev/mem"
     cb_reg = struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0]
-    assert MOD_BASE <= (cb_reg & ~1) < MOD_BASE + csz and mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1
+    # New contract (commit 9bf27cf): [ge+0x22c] points at the shared PRH1 hub dispatcher (page + 0x40 | 1),
+    # never into the mod. Recipe Lab publishes its callback in hub->slots[PR_HUB_SLOT_RL = 1], so a mod
+    # reload or OFF can never leave a dangling blx or a cycle.
+    assert (cb_reg & 0xfff) == 0x41, f"postRender must point at the shared hub, got {cb_reg:#x}"
+    hub = cb_reg & ~0xfff
+    assert hub == HUB_VA, f"hub page {hub:#x} is the page the mod mmapped"
+    assert hub_maps and all(m == (0x1000, 7, 0x22) for m in hub_maps), hub_maps
+    magic, hub_prev, slot0, rl_slot = struct.unpack("<4I", mu.mem_read(hub, 16))
+    assert magic == 0x31485250, f"hub magic PRH1, got {magic:#x}"
+    assert hub_prev == prev_cb | 1, "hub keeps the callback that was registered before it"
+    assert slot0 == 0, "Recipe Lab only uses its own slot"
+    assert MOD_BASE <= (rl_slot & ~1) < MOD_BASE + csz and (rl_slot & 1), \
+        f"RL callback must be in hub slot 1 (thumb), got {rl_slot:#x}"
+    assert mu.mem_read(GFXENG_VA + 0x231, 1)[0] == 1, "postRender stays enabled"
+    assert bytes(mu.mem_read(hub + 0x40, 2)) == b"\x70\xb5", "hub page holds the Thumb dispatcher"
     gpu_events.clear(); prev_hits.clear()
     call_thumb(cb_reg)
     assert len(prev_hits) == 1, "must chain to previous postRender callback"
@@ -626,7 +652,11 @@ def main():
     assert len(rects) > 50, f"expected banner bg + gold border + 2x text spans, got {len(rects)}"
     mu.mem_write(st + 32, struct.pack("<I", 0))
     call_thumb(MOD_BASE + off_off, 0)
-    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == cb_reg, "OFF keeps callback linked (no blx 0 race)"
+    assert struct.unpack("<I", mu.mem_read(GFXENG_VA + 0x22c, 4))[0] == cb_reg, \
+        "OFF keeps the hub linked (never clears [ge+0x22c]: no blx 0 race)"
+    magic, hub_prev, slot0, rl_slot = struct.unpack("<4I", mu.mem_read(hub, 16))
+    assert (magic, hub_prev, slot0, rl_slot) == (0x31485250, prev_cb | 1, 0, 0), \
+        f"OFF must clear only RL's slot, got magic={magic:#x} prev={hub_prev:#x} slot1={rl_slot:#x}"
     gpu_events.clear(); prev_hits.clear()
     call_thumb(cb_reg)
     assert len(prev_hits) == 1 and gpu_events == [], "OFF pass-through forwards to prev_cb and draws nothing"

@@ -18,14 +18,10 @@ CUSTOM_ROOT = HERE.parents[1]
 OUT_DIR = HERE / "build"
 OUT_MOD = CUSTOM_ROOT / "components" / "MenuTouchFull.mod"
 
-RE_PYTHON = "/Users/lovewaveph/Movies/Sony-A7III-10bit-Research/research/tools/re_venv/bin/python"
-BIONZ_ROOT = pathlib.Path(
-    "/Users/lovewaveph/.gemini/antigravity/brain/9ae097a2-c108-466b-8b59-cff87720e01c/scratch/bionz-x-research"
-)
-MOD_LD = BIONZ_ROOT / "tools/native_camera/mlv2/mod_v2.ld"
-REF_LAYOUT = BIONZ_ROOT / "tools/native_camera/mlv2/reference_layout_ilce7m3.txt"
-CLANG = "/opt/homebrew/opt/llvm/bin/clang"  # -mno-movt: firmware addresses go to literal pools so the loader can relocate them
-OBJDUMP = "/opt/homebrew/opt/llvm/bin/llvm-objdump"
+# CLANG must be a clang that supports -mno-movt: firmware addresses go to literal
+# pools so the loader can relocate them. Override with CLANG=/path/to/clang.
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from buildenv import BIONZ_ROOT, CLANG, MOD_LD, OBJDUMP, REF_LAYOUT, RE_PYTHON, require  # noqa: E402
 
 HOOKS = [
     "0x068a6dd8:2de9f04788b04ff014080122:mt_full_release",
@@ -71,6 +67,7 @@ def write_syms(elf_path: pathlib.Path, sym_path: pathlib.Path):
 
 
 def main():
+    require(MOD_LD, "Set BIONZ_ROOT to a bionz-x-research checkout (see docs/DEVELOPMENT.md).")
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)
     OUT_DIR.mkdir(parents=True)
